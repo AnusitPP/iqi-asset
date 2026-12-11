@@ -4,6 +4,14 @@ import { buildDailySummary } from './daily-summary.js';
 import { buildMailMockup } from './mockup.js';
 import { mailErrorMessage, mailErrorDiagnostic } from './errors.js';
 
+function validRecipient(email) {
+  return (
+    typeof email === 'string' &&
+    email.length <= 254 &&
+    /^[^\s<>@,;]+@[^\s<>@,;]+\.[^\s<>@,;]+$/.test(email.trim())
+  );
+}
+
 export function registerMailRoutes(
   app,
   {
@@ -13,6 +21,21 @@ export function registerMailRoutes(
     readStaffNicknames = async () => new Map(),
   },
 ) {
+  async function buildRecipientSummary(email, type) {
+    const ledger = await lendingLedger.readLedger();
+    const recipient = email.trim().toLowerCase();
+    const loans = ledger.loans.filter((row) => ledger.loanEmails?.get(row[1]) === recipient);
+    const loanIdsByItem = new Map(loans.map((row) => [row[1], row[0]]));
+    const returns = ledger.returns.filter(
+      (row) => loanIdsByItem.has(row[2]) && loanIdsByItem.get(row[2]) === row[1],
+    );
+    const active = ledger.active.filter(
+      (row) => loanIdsByItem.has(row[1]) && loanIdsByItem.get(row[1]) === row[0],
+    );
+    const nicknames = await readStaffNicknames();
+    return buildDailySummary({ loans, returns, active, nicknames }, new Date(), type, env);
+  }
+
   app.post('/api/mail/mockup', (req, res) => {
     if (!req.user) return res.status(401).json({ error: 'กรุณาเข้าสู่ระบบ' });
     if (!hasPermission(req.user, 'MAIL_VIEW'))
@@ -32,19 +55,14 @@ export function registerMailRoutes(
     if (!req.user) return res.status(401).json({ error: 'กรุณาเข้าสู่ระบบ' });
     if (!hasPermission(req.user, 'MAIL_VIEW'))
       return res.status(403).json({ error: 'คุณไม่มีสิทธิ์ดูตัวอย่างอีเมล' });
-    const { type } = req.body || {};
-    if (!['summary', 'loan', 'return'].includes(type))
-      return res.status(400).json({ error: 'กรุณาเลือกประเภทอีเมลให้ถูกต้อง' });
+    const { email, type } = req.body || {};
+    if (!validRecipient(email) || !['summary', 'loan', 'return'].includes(type))
+      return res
+        .status(400)
+        .json({ error: 'กรุณากรอกอีเมลผู้รับหนึ่งรายการและเลือกประเภทให้ถูกต้อง' });
     res.set('Cache-Control', 'no-store');
     try {
-      res.json(
-        buildDailySummary(
-          { ...(await lendingLedger.readLedger()), nicknames: await readStaffNicknames() },
-          new Date(),
-          type,
-          env,
-        ),
-      );
+      res.json(await buildRecipientSummary(email, type));
     } catch {
       res.status(502).json({ error: 'อ่านข้อมูลชีตยืม–คืนเพื่อแสดงตัวอย่างไม่สำเร็จ' });
     }
@@ -54,12 +72,7 @@ export function registerMailRoutes(
     if (!hasPermission(req.user, 'MAIL_VIEW') || !hasPermission(req.user, 'MAIL_SEND'))
       return res.status(403).json({ error: 'คุณไม่มีสิทธิ์ส่งอีเมล' });
     const { email, type } = req.body || {};
-    if (
-      typeof email !== 'string' ||
-      email.length > 254 ||
-      !/^[^\s<>@,;]+@[^\s<>@,;]+\.[^\s<>@,;]+$/.test(email.trim()) ||
-      !['summary', 'loan', 'return'].includes(type)
-    )
+    if (!validRecipient(email) || !['summary', 'loan', 'return'].includes(type))
       return res
         .status(400)
         .json({ error: 'กรุณากรอกอีเมลผู้รับหนึ่งรายการและเลือกประเภทให้ถูกต้อง' });
@@ -67,12 +80,7 @@ export function registerMailRoutes(
     try {
       const settings = mailSettings(env, email.trim());
       stage = 'sheets';
-      const message = buildDailySummary(
-        { ...(await lendingLedger.readLedger()), nicknames: await readStaffNicknames() },
-        new Date(),
-        type,
-        env,
-      );
+      const message = await buildRecipientSummary(email, type);
       stage = 'smtp';
       await factory(settings).send(message);
       res.json({ sent: true });

@@ -134,6 +134,7 @@ test('overdue comes first alongside approvals and returns, preserving overlappin
   Object.assign(returning, {
     0: 'RETURN',
     1: 'NEW',
+    2: pending[1],
     4: 'Bob',
     8: 'ASSET-NEW',
     10: 'Device NEW',
