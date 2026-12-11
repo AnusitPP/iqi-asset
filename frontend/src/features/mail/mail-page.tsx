@@ -23,7 +23,7 @@ export function MailPage() {
 
   return (
     <Box component="section">
-      <PageHeader title="ส่งอีเมล" description="กรอกผู้รับและเลือกประเภทข้อมูลที่ต้องการส่ง" />
+      <PageHeader title="ส่งอีเมล" description="แสดงเฉพาะรายการที่ผูกกับอีเมลผู้รับ" />
       <Paper withBorder radius="lg" p="lg" maw={560}>
         <form
           onSubmit={async (event) => {
@@ -58,8 +58,9 @@ export function MailPage() {
               onChange={(event) => {
                 setEmail(event.currentTarget.value);
                 setNotice('');
+                if (!isMockPreview) setPreview(null);
               }}
-              disabled={busy}
+              disabled={busy || previewBusy}
               placeholder="name@example.com"
             />
             <NativeSelect
@@ -89,15 +90,16 @@ export function MailPage() {
               type="button"
               variant="default"
               loading={previewBusy}
-              disabled={busy || previewBusy || !can('MAIL_VIEW')}
-              onClick={async () => {
+              disabled={busy || previewBusy || !email.trim() || !can('MAIL_VIEW')}
+              onClick={async (event) => {
+                if (!event.currentTarget.form?.reportValidity()) return;
                 setPreviewBusy(true);
                 setError(null);
                 try {
                   const message = await api.request(
                     '/api/mail/preview',
                     z.object({ subject: z.string(), html: z.string() }),
-                    { method: 'POST', body: { type } },
+                    { method: 'POST', body: { email: email.trim(), type } },
                   );
                   if (isCurrent()) {
                     setPreview(message);
