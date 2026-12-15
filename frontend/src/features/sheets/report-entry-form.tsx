@@ -1,6 +1,20 @@
 import { useState, type FormEvent } from 'react';
-import { Alert, Button, Group, Modal, Stack, Textarea, TextInput } from '@mantine/core';
-import { getErrorMessage, type ApiClient } from '@/lib/api-client';
+import { EquipmentPhotos, type SelectedPhoto } from '@/features/photos/equipment-photos';
+import { useQueryClient } from '@tanstack/react-query';
+import { useAuthSession } from '@/features/auth/auth-provider';
+import { LOAN_TYPES } from '@shared/features/lending/formConstants.js';
+import {
+  Alert,
+  Checkbox,
+  Select,
+  Button,
+  Group,
+  Modal,
+  Stack,
+  Textarea,
+  TextInput,
+} from '@mantine/core';
+import { getErrorMessage } from '@/lib/api-client';
 import { systemService } from '@/services/system.service';
 
 const inputs = [
@@ -19,7 +33,13 @@ function bangkokTime() {
   return new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Bangkok' }).replace(' ', 'T');
 }
 
-export function ReportEntryForm({ api, onSaved }: { api: ApiClient; onSaved: () => void }) {
+export function ReportEntryForm({ onSaved }: { onSaved: () => void }) {
+  const { api, can } = useAuthSession();
+  const client = useQueryClient();
+  const [photos, setPhotos] = useState<SelectedPhoto[]>([]);
+  const [preparing, setPreparing] = useState(false);
+  const [addToLoan, setAddToLoan] = useState(false);
+  const [category, setCategory] = useState('อื่นๆ');
   const [opened, setOpened] = useState(false);
   const [saving, setSaving] = useState(false);
   const [result, setResult] = useState('');
@@ -27,17 +47,22 @@ export function ReportEntryForm({ api, onSaved }: { api: ApiClient; onSaved: () 
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving) return;
+    if (saving || preparing) return;
     const form = new FormData(event.currentTarget);
     setSaving(true);
     setError('');
     try {
-      await systemService.addAssetReportEntry(
-        api,
-        Object.fromEntries(inputs.map(([key]) => [key, String(form.get(key) ?? '')])),
-      );
+      const body = {
+        ...Object.fromEntries(inputs.map(([key]) => [key, String(form.get(key) ?? '')])),
+        ...(photos.length ? { uploads: photos.map((photo) => photo.preview) } : {}),
+        ...(addToLoan ? { addToLoan, category } : {}),
+      };
+      if (new Blob([JSON.stringify(body)]).size > 4 * 1024 * 1024)
+        throw new Error('รูปทั้งหมดมีขนาดใหญ่เกินไป กรุณาเลือกรูปที่เล็กลง');
+      await systemService.addAssetReportEntry(api, body);
+      if (addToLoan) void client.invalidateQueries({ queryKey: ['loan-catalog'] });
       setOpened(false);
-      setResult('เพิ่มรายการลงชีตแล้ว');
+      setResult(addToLoan ? 'เพิ่มลงรายงานและรายการพร้อมยืมแล้ว' : 'เพิ่มรายการลงชีตแล้ว');
       onSaved();
     } catch (error) {
       setError(getErrorMessage(error));
@@ -53,6 +78,9 @@ export function ReportEntryForm({ api, onSaved }: { api: ApiClient; onSaved: () 
         onClick={() => {
           setResult('');
           setError('');
+          setPhotos([]);
+          setAddToLoan(false);
+          setCategory('อื่นๆ');
           setOpened(true);
         }}
       >
@@ -62,8 +90,9 @@ export function ReportEntryForm({ api, onSaved }: { api: ApiClient; onSaved: () 
       <Modal
         opened={opened}
         onClose={() => {
-          if (!saving) setOpened(false);
+          if (!saving && !preparing) setOpened(false);
         }}
+        size="lg"
         title="เพิ่มรายการครุภัณฑ์"
       >
         <form onSubmit={submit}>
@@ -74,7 +103,12 @@ export function ReportEntryForm({ api, onSaved }: { api: ApiClient; onSaved: () 
                   key={name}
                   name={name}
                   label={label}
-                  description="หนึ่งลิงก์ต่อบรรทัด"
+                  disabled={photos.length > 0}
+                  description={
+                    photos.length
+                      ? 'เมื่อบันทึก ระบบจะใช้ลิงก์จากไฟล์ที่เลือกแทนลิงก์ที่กรอกไว้'
+                      : 'วางหนึ่งลิงก์ต่อบรรทัด หรือเว้นว่างเมื่อแนบรูป'
+                  }
                   maxLength={4000}
                 />
               ) : (
@@ -93,13 +127,52 @@ export function ReportEntryForm({ api, onSaved }: { api: ApiClient; onSaved: () 
                 />
               ),
             )}
+            {can('ASSET_EDIT') && (
+              <>
+                <Checkbox
+                  label="เพิ่มเข้ารายการยืม"
+                  description="แสดงอุปกรณ์นี้ในรายการพร้อมยืมด้วย"
+                  checked={addToLoan}
+                  disabled={saving}
+                  onChange={(e) => setAddToLoan(e.currentTarget.checked)}
+                />
+                {addToLoan && (
+                  <Select
+                    label="หมวดหมู่"
+                    data={LOAN_TYPES}
+                    value={category}
+                    onChange={(value) => setCategory(value || 'อื่นๆ')}
+                    allowDeselect={false}
+                    required
+                    disabled={saving}
+                  />
+                )}
+                <Alert>
+                  <span role="status">
+                    {photos.length
+                      ? `เมื่อบันทึก ระบบจะใส่ลิงก์ Google Drive ให้ครบ ${photos.length} รูปโดยอัตโนมัติ`
+                      : 'แนบรูปได้โดยไม่ต้องกรอกลิงก์'}
+                  </span>{' '}
+                  ระบบจะสร้างหรือใช้โฟลเดอร์ตามเลขครุภัณฑ์ใน Google Drive
+                </Alert>
+                <EquipmentPhotos
+                  api={api}
+                  photos={photos}
+                  setPhotos={setPhotos}
+                  preparing={preparing}
+                  setPreparing={setPreparing}
+                  saving={saving}
+                  setPreviewError={(err) => setError(err?.message ?? '')}
+                />
+              </>
+            )}
             {error && (
               <Alert color="red" role="alert">
                 {error}
               </Alert>
             )}
             <Group justify="end">
-              <Button type="submit" loading={saving}>
+              <Button type="submit" disabled={preparing} loading={saving}>
                 บันทึกลงชีต
               </Button>
             </Group>
