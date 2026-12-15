@@ -26,6 +26,13 @@ export class UserManagementService {
     this.storage = storage;
     this.config = config;
   }
+  async viewPreviewAccounts() {
+    const tables = await this.storage.read();
+    return [...new Set(tables.Users.map(({ id }) => id))]
+      .map((id) => currentUser(tables, id))
+      .filter((user) => user?.status === 'ACTIVE' && ['ADMIN', 'STAFF'].includes(user.role))
+      .map(({ id, name, role, permissions }) => ({ id, name, role, permissions }));
+  }
   async list(query = {}) {
     if (
       (query.role && !ROLES.includes(query.role)) ||

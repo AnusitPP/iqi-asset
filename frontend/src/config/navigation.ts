@@ -165,6 +165,13 @@ export const accountModule: PortalModule = {
       icon: ShieldCheck,
       permission: 'USER_MANAGE',
     },
+    {
+      id: 'account-view-preview',
+      label: 'จำลองมุมมองรายบัญชี',
+      href: '/account-view-preview',
+      icon: ShieldCheck,
+      permission: 'USER_MANAGE',
+    },
     { id: 'audit', label: 'Audit Log', href: '/audit', icon: History, permission: 'AUDIT_VIEW' },
     {
       id: 'sheets',

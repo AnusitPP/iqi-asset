@@ -56,11 +56,15 @@ it('previews selected mock groups inline, supports empty state and keeps live se
     subject: 'IQI Asset',
     html: '<!-- IQI_MAIL_LOGO_START --><img src="https://old.example.invalid/icon.png"><!-- IQI_MAIL_LOGO_END -->',
   });
-  await user.click(screen.getByRole('button', { name: 'ดูตัวอย่างอีเมลจริง' }));
+  const livePreview = screen.getByRole('button', { name: 'ดูตัวอย่างอีเมลจริง' });
+  expect(livePreview.hasAttribute('disabled')).toBe(true);
+  const recipient = screen.getByRole('textbox', { name: 'อีเมลผู้รับ' });
+  await user.type(recipient, 'person@example.com');
+  await user.click(livePreview);
   await waitFor(() =>
     expect(request).toHaveBeenLastCalledWith('/api/mail/preview', expect.anything(), {
       method: 'POST',
-      body: { type: 'summary' },
+      body: { email: 'person@example.com', type: 'summary' },
     }),
   );
   await waitFor(() => {
@@ -68,5 +72,7 @@ it('previews selected mock groups inline, supports empty state and keeps live se
     expect(html).toContain('src="/icon.png"');
     expect(html).not.toContain('old.example.invalid');
   });
+  await user.clear(recipient);
+  expect(screen.queryByTitle('ตัวอย่างเนื้อหาอีเมลที่จะส่ง')).toBeNull();
   expect(request.mock.calls.some(([path]) => path === '/api/mail/send')).toBe(false);
 });

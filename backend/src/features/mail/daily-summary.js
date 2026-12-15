@@ -63,7 +63,9 @@ export function buildDailySummary(
                 title: `รายการรอรับคืน · ${awaitingReturn.length} รายการ`,
                 tone: 'success',
                 items: awaitingReturn.map((row) => {
-                  const original = loans.find((entry) => entry[0] === row[1]);
+                  const original = loans.find(
+                    (entry) => entry[0] === row[1] && entry[1] === row[2],
+                  );
                   const item = original
                     ? loanMailItem(original, {
                         now,
