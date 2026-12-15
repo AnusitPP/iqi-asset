@@ -1,11 +1,23 @@
 import type { ApiClient } from '@/lib/api-client';
+import { z } from 'zod';
 import {
   usersSchema,
   userDetailSchema,
+  userSchema,
   type AccountRole,
   type AccountStatus,
 } from '@/types/account';
+const viewPreviewSchema = z.object({
+  records: z.array(
+    userSchema.pick({ id: true, name: true, permissions: true }).extend({
+      role: z.enum(['ADMIN', 'STAFF']),
+    }),
+  ),
+});
 export const usersService = {
+  viewPreview(api: ApiClient, signal?: AbortSignal) {
+    return api.request('/api/admin/users/view-preview', viewPreviewSchema, { signal });
+  },
   list(
     api: ApiClient,
     filters: { search: string; role: string; status: string },
