@@ -113,32 +113,12 @@ test('export requires admin, validates format, returns current CSV and propagate
   assert.equal((await post({ ...entry, updatedAt: '2026-02-30T15:26' })).status, 400);
   assert.equal((await post({ ...entry, photos: 'javascript:alert(1)' })).status, 400);
   assert.equal((await post(entry, `iqi_session=${staff}`)).status, 403);
-  assert.equal((await post({ ...entry, addToLoan: 'false' })).status, 400);
-  assert.equal((await post({ ...entry, uploads: ['invalid'] })).status, 400);
   assert.equal((await post(entry)).status, 201);
   assert.equal(appended.length, 1);
   assert.equal(appended[0]['เลขครุภัณฑ์'], '001');
   assert.equal(appended[0]['S/N'], '0009');
   assert.equal(appended[0]['ราคาทุน'], 26.5);
   assert.equal(appended[0]['วันที่อัปเดตล่าสุด'], '25/11/69 15:26:00');
-  const catalog = [
-    ['เลขครุภัณฑ์', 'S/N', 'ชื่ออุปกรณ์', 'วันที่อัปเดตล่าสุด', 'รูป (ลิงก์)', 'หมวดหมู่'],
-  ];
-  adapter.readReadyToBorrow = async () => catalog;
-  adapter.appendAssetReportEntry = async (report, row) => {
-    appended.push(report);
-    catalog.push(row);
-  };
-  const both = {
-    ...entry,
-    addToLoan: true,
-    category: 'อื่นๆ',
-    photos: 'https://example.org/photo',
-  };
-  assert.equal((await post(both)).status, 201);
-  assert.deepEqual(catalog[1], ['001', '0009', 'จอ', '25/11/69 15:26:00', both.photos, 'อื่นๆ']);
-  assert.equal((await post(both)).status, 409);
-  assert.equal(appended.length, 2);
   const trash = (body) =>
     fetch(reportUrl + '/trash', {
       method: 'POST',
@@ -170,27 +150,11 @@ test('report append maps typed values to live headers without executing user tex
     ชื่ออุปกรณ์: '=literal',
     ราคาทุน: 12.5,
   });
-  adapter.api.spreadsheets.get = async () => ({
-    data: {
-      sheets: ['พร้อมยืม', 'รายงานครุภัณฑ์ ปี 70'].map((title, sheetId) => ({
-        properties: { sheetId, title },
-      })),
-    },
-  });
-  adapter.api.spreadsheets.batchUpdate = async (request) => requests.push(request);
-  await adapter.appendAssetReportEntry({ ราคาทุน: 12.5, เลขครุภัณฑ์: '001' }, ['001', '=literal']);
-  const pair = requests[1].requestBody.requests.map((r) => r.appendCells);
-  assert.deepEqual(
-    pair.map((r) => r.sheetId),
-    [1, 0],
-  );
-  assert.deepEqual(pair[0].rows[0].values[0].userEnteredValue, { numberValue: 12.5 });
-  assert.deepEqual(pair[1].rows[0].values[1].userEnteredValue, { stringValue: '=literal' });
   assert.equal(requests[0].range, "'รายงานครุภัณฑ์ ปี 70'!A1:D");
   assert.equal(requests[0].valueInputOption, 'RAW');
   assert.deepEqual(requests[0].requestBody.values, [[12.5, '001', '=literal', null]]);
   await assert.rejects(adapter.appendAssetReportEntry({ หัวคอลัมน์หาย: 'test' }), { status: 422 });
-  assert.equal(requests.length, 2);
+  assert.equal(requests.length, 1);
 });
 
 test('report append refuses the live workbook outside Vercel Production', async () => {

@@ -62,17 +62,28 @@ export class ApiClient {
     headers.set('Content-Type', options.binary ? 'application/octet-stream' : 'application/json');
     if (this.previewRole) headers.set('X-IQI-Preview-Role', this.previewRole);
     if (options.revision) headers.set('X-Record-Revision', options.revision);
+    const method = options.method ?? 'GET';
+    const timeout =
+      method === 'GET' || path === '/api/mail/preview' ? AbortSignal.timeout(15_000) : undefined;
+    const signal =
+      timeout && options.signal
+        ? AbortSignal.any([options.signal, timeout])
+        : (timeout ?? options.signal);
+    const checkAbort = () => {
+      options.signal?.throwIfAborted();
+      if (timeout?.aborted) throw new ApiError('โหลดข้อมูลนานกว่าปกติ กรุณาลองโหลดใหม่', 504);
+    };
     const response = await this.transport(path, {
-      method: options.method ?? 'GET',
+      method,
       credentials: 'same-origin',
       cache: 'no-store',
       headers,
-      signal: options.signal,
+      signal,
       body:
         options.binary ?? (options.body === undefined ? undefined : JSON.stringify(options.body)),
     }).catch((error: unknown) => {
-      if (options.signal?.aborted || (error instanceof Error && error.name === 'AbortError'))
-        throw error;
+      checkAbort();
+      if (error instanceof Error && error.name === 'AbortError') throw error;
       throw new ApiError('เชื่อมต่อไม่ได้ กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่', 0);
     });
     if (response.status === 401 && !path.startsWith('/api/auth/')) this.onUnauthorized();
@@ -87,6 +98,7 @@ export class ApiClient {
     try {
       data = await response.json();
     } catch {
+      checkAbort();
       throw new ApiError(
         response.ok ? 'โหลดข้อมูลไม่สำเร็จ กรุณาลองใหม่' : (errorMessages[response.status] ?? ''),
         response.status,

@@ -41,26 +41,39 @@ export function createStaffNicknameReader(adapter, spreadsheetId) {
     if (!spreadsheetId) return new Map();
     if (!cached || Date.now() >= expiresAt) {
       expiresAt = Date.now() + 5 * 60_000;
-      cached = adapter.api.spreadsheets
-        .get({
-          spreadsheetId,
-          fields: 'sheets.properties.title',
-        })
+      const controller = new AbortController();
+      let timer;
+      const deadline = new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          const error = Object.assign(new Error('Staff nickname lookup timed out'), {
+            code: 'STAFF_NICKNAMES_TIMEOUT',
+          });
+          reject(error);
+          controller.abort(error);
+        }, 2500);
+      });
+      const lookup = adapter.api.spreadsheets
+        .get({ spreadsheetId, fields: 'sheets.properties.title' }, { signal: controller.signal })
         .then(({ data }) =>
-          adapter.api.spreadsheets.values.batchGet({
-            spreadsheetId,
-            // shortcut: names/nicknames use columns C/E; update if the directory layout changes.
-            ranges: data.sheets.map(
-              ({ properties }) => `'${properties.title.replaceAll("'", "''")}'!C:E`,
-            ),
-          }),
+          adapter.api.spreadsheets.values.batchGet(
+            {
+              spreadsheetId,
+              // shortcut: names/nicknames use columns C/E; update if the directory layout changes.
+              ranges: data.sheets.map(
+                ({ properties }) => `'${properties.title.replaceAll("'", "''")}'!C:E`,
+              ),
+            },
+            { signal: controller.signal },
+          ),
         )
-        .then(({ data }) => staffNicknameIndex(data.valueRanges || []))
+        .then(({ data }) => staffNicknameIndex(data.valueRanges || []));
+      cached = Promise.race([lookup, deadline])
         .catch((error) => {
           logError(error, 'staff-nicknames');
           expiresAt = Date.now() + 30_000;
           return new Map();
-        });
+        })
+        .finally(() => clearTimeout(timer));
     }
     return cached;
   };

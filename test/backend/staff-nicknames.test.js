@@ -7,6 +7,25 @@ import {
 } from '../../backend/src/features/loans/staff-nicknames.js';
 import { registerLoansRoutes } from '../../backend/src/features/loans/routes.js';
 
+test('a stalled staff lookup returns no nicknames and cancels the request', async () => {
+  let signal;
+  const adapter = {
+    api: {
+      spreadsheets: {
+        get(_params, options) {
+          signal = options.signal;
+          return new Promise(() => {});
+        },
+      },
+    },
+  };
+  const read = createStaffNicknameReader(adapter, 'staff');
+  const result = await read();
+  assert.equal(result.size, 0);
+  assert.equal(signal.aborted, true);
+  assert.equal(await read(), result);
+});
+
 test('matches names across tabs with column E nicknames and paired English rows', () => {
   const index = staffNicknameIndex([
     {
