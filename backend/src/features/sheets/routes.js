@@ -67,7 +67,7 @@ export function csvExport(rows) {
   );
 }
 
-export function registerSheetsRoutes(app, { adapter }) {
+export function registerSheetsRoutes(app, { adapter, catalogEditor }) {
   app.post(
     '/api/sheets/asset-report/trash',
     requirePermission('SHEETS_VIEW', 'SHEETS_TRASH'),
@@ -92,6 +92,11 @@ export function registerSheetsRoutes(app, { adapter }) {
   app.post(
     '/api/sheets/asset-report',
     requirePermission('SHEETS_VIEW', 'SHEETS_ADD'),
+    (req, res, next) => {
+      if (req.body?.addToLoan || req.body?.uploads !== undefined)
+        return requirePermission('ASSET_EDIT')(req, res, next);
+      next();
+    },
     async (req, res, next) => {
       const values = reportEntry(req.body);
       if (!values)
@@ -99,7 +104,27 @@ export function registerSheetsRoutes(app, { adapter }) {
           .status(400)
           .json({ error: 'กรุณาตรวจเลขครุภัณฑ์ ชื่อ วันที่ ราคาทุน และลิงก์รูป' });
       try {
-        await adapter.appendAssetReportEntry(values);
+        const { addToLoan = false, uploads = [], category } = req.body;
+        if (typeof addToLoan !== 'boolean' || !Array.isArray(uploads))
+          return res.status(400).json({ error: 'ตัวเลือกการบันทึกไม่ถูกต้อง' });
+        if (addToLoan || uploads.length) {
+          const links = values['รูป (ลิงก์)'];
+          if ((uploads.length && links) || (links && links.split('\n').length > 3))
+            return res
+              .status(400)
+              .json({ error: 'เลือกไฟล์หรือลิงก์อย่างใดอย่างหนึ่ง สูงสุด 3 รูป' });
+          await catalogEditor.create(
+            {
+              asset: values['เลขครุภัณฑ์'],
+              serial: values['S/N'],
+              name: values['ชื่ออุปกรณ์'],
+              category,
+              photos: uploads,
+            },
+            values,
+            addToLoan,
+          );
+        } else await adapter.appendAssetReportEntry(values);
         res.status(201).json({ ok: true });
       } catch (error) {
         next(error);
