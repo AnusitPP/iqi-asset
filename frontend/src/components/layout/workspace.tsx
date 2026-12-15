@@ -1,7 +1,19 @@
 'use client';
 import { useEffect, useState, type ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import { AppShell, Burger, Container, Drawer, Group, Anchor, Alert, Button } from '@mantine/core';
+import {
+  AppShell,
+  Burger,
+  Container,
+  Drawer,
+  Group,
+  Anchor,
+  Alert,
+  Button,
+  Tooltip,
+  UnstyledButton,
+} from '@mantine/core';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useMediaQuery } from '@mantine/hooks';
 import { useAuthSession } from '@/features/auth/auth-provider';
 import { useHasUnsavedChanges } from '@/hooks/use-unsaved';
@@ -23,6 +35,7 @@ export function AuthenticatedWorkspace({ children }: { children: ReactNode }) {
   const [leaving, setLeaving] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [collapsed, setCollapsed] = useWorkspaceState('portal-sidebar-collapsed', false);
+  const collapseLabel = collapsed ? 'ขยายแถบเมนู' : 'ย่อแถบเมนู';
   const [groups, setGroups] = useWorkspaceState<Record<string, boolean>>(
     'portal-sidebar-groups',
     {},
@@ -78,7 +91,6 @@ export function AuthenticatedWorkspace({ children }: { children: ReactNode }) {
     path,
     groups,
     onToggleGroup: toggleGroup,
-    onToggleCollapse: () => setCollapsed((value) => !value),
     onLogout: () => {
       void handleLogout();
     },
@@ -96,6 +108,25 @@ export function AuthenticatedWorkspace({ children }: { children: ReactNode }) {
         </Anchor>
         <AppShell.Navbar component="aside" aria-label="เมนูหลัก">
           <AppSidebar {...sidebarProps} collapsed={collapsed} />
+          <Tooltip
+            label={collapseLabel}
+            position="right"
+            events={{ hover: true, focus: true, touch: false }}
+          >
+            <UnstyledButton
+              className="portal-sidebar-edge-toggle"
+              aria-label={collapseLabel}
+              aria-expanded={!collapsed}
+              aria-controls="portal-desktop-navigation"
+              onClick={() => setCollapsed((value) => !value)}
+            >
+              {collapsed ? (
+                <ChevronRight size={16} aria-hidden="true" />
+              ) : (
+                <ChevronLeft size={16} aria-hidden="true" />
+              )}
+            </UnstyledButton>
+          </Tooltip>
         </AppShell.Navbar>
         <AppShell.Main>
           <Container className="portal-main" id="portal-main" tabIndex={-1}>
@@ -139,18 +170,21 @@ export function AuthenticatedWorkspace({ children }: { children: ReactNode }) {
             {children}
           </Container>
         </AppShell.Main>
-        <Drawer
+        <Drawer.Root
           id="workspace-mobile-menu"
           opened={menuOpen}
           onClose={() => setMenuOpen(false)}
-          title="เมนูหลัก"
-          closeButtonProps={{ 'aria-label': 'ปิดเมนู' }}
           size={288}
           transitionProps={{ duration: 180 }}
           classNames={{ body: 'portal-drawer-body' }}
         >
-          <AppSidebar {...sidebarProps} mobile collapsed={false} />
-        </Drawer>
+          <Drawer.Overlay />
+          <Drawer.Content aria-label="เมนูหลัก">
+            <Drawer.Body>
+              <AppSidebar {...sidebarProps} mobile collapsed={false} />
+            </Drawer.Body>
+          </Drawer.Content>
+        </Drawer.Root>
       </AppShell>
     </PortalNavigationProvider>
   );

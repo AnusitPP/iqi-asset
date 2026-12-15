@@ -4,7 +4,7 @@ import { Tooltip, Anchor, Box, UnstyledButton, Badge, Image, Menu } from '@manti
 import { useQuery } from '@tanstack/react-query';
 import { myRequestsSchema } from '@/types/account';
 import { pendingRequestCounts } from '@/features/my-requests/pending-counts';
-import { ChevronDown, LogOut, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { ChevronDown, LogOut } from 'lucide-react';
 import { sidebarModules, isServiceAllowed, type PortalService } from '@/config/navigation';
 import { useAuthSession } from '@/features/auth/auth-provider';
 import { useHasUnsavedChanges } from '@/hooks/use-unsaved';
@@ -18,7 +18,6 @@ type SidebarProps = {
   mobile?: boolean;
   groups: Record<string, boolean>;
   onToggleGroup: (id: string) => void;
-  onToggleCollapse: () => void;
   onLogout: () => void;
   leaving: boolean;
 };
@@ -85,7 +84,6 @@ export function AppSidebar({
   mobile = false,
   groups,
   onToggleGroup,
-  onToggleCollapse,
   onLogout,
   leaving,
 }: SidebarProps) {
@@ -127,32 +125,14 @@ export function AppSidebar({
           aria-label="Asset Checker หน้าหลัก"
         >
           <Image
-            src="/icon.png"
-            alt=""
-            aria-hidden="true"
+            src={collapsed ? '/icon.png' : '/assets/images/step-cmu-logo.png'}
+            alt={collapsed ? '' : 'STeP CMU'}
             className="portal-brand-mark"
-            w={40}
-            h={40}
+            w={collapsed ? 40 : '100%'}
+            h={collapsed ? 40 : 'auto'}
             fit="contain"
           />
-          <span className="portal-brand-copy">
-            <strong>Asset Checker</strong>
-            <small>IT SERVICE PORTAL</small>
-          </span>
         </Anchor>
-        {!mobile && (
-          <Tooltip label={collapsed ? 'ขยายแถบเมนู' : 'ย่อแถบเมนู'} position="right">
-            <UnstyledButton
-              className="portal-icon-button portal-collapse-toggle"
-              onClick={onToggleCollapse}
-              aria-label={collapsed ? 'ขยายแถบเมนู' : 'ย่อแถบเมนู'}
-              aria-expanded={!collapsed}
-              aria-controls="portal-desktop-navigation"
-            >
-              {collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
-            </UnstyledButton>
-          </Tooltip>
-        )}
       </Box>
       <Box
         component="nav"
@@ -226,15 +206,15 @@ export function AppSidebar({
           ) : (
             <Box className="portal-sidebar-profile">{profile}</Box>
           ))}
-        <Tooltip label="ล็อกออก" position="right" disabled={!collapsed}>
+        <Tooltip label="ออกจากระบบ" position="right" disabled={!collapsed}>
           <UnstyledButton
             className="portal-logout"
             onClick={onLogout}
             disabled={leaving}
-            aria-label="ล็อกออก"
+            aria-label="ออกจากระบบ"
           >
             <LogOut size={18} aria-hidden="true" />
-            <span className="portal-nav-label">{leaving ? 'กำลังออกจากระบบ…' : 'ล็อกออก'}</span>
+            <span className="portal-nav-label">{leaving ? 'กำลังออกจากระบบ…' : 'ออกจากระบบ'}</span>
           </UnstyledButton>
         </Tooltip>
       </Box>

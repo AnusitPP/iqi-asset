@@ -223,23 +223,27 @@ it.each(['ADMIN', 'SUPER_ADMIN'] as const)('allows %s to open mail directly', (r
   expect(screen.getByText('Mail content')).toBeTruthy();
   expect(navigation.replace).not.toHaveBeenCalled();
 });
-it('persists sidebar collapse and group state across route remounts', async () => {
+it('shows the full sidebar logo and persists collapse and group state across route remounts', async () => {
   const client = createClient();
   const user = userEvent.setup();
   const view = render(portal(<p>Existing page</p>, client));
   const sidebar = within(screen.getByRole('complementary', { name: 'เมนูหลัก' }));
+  expect(sidebar.getByRole('img', { name: 'STeP CMU' })).toBeTruthy();
+  const toggle = sidebar.getByRole('button', { name: 'ย่อแถบเมนู' });
+  expect(toggle.classList.contains('portal-sidebar-edge-toggle')).toBe(true);
   await user.click(sidebar.getByRole('button', { name: 'บัญชีและการจัดการ' }));
   expect(sidebar.queryByRole('link', { name: 'Audit Log' })).toBeNull();
-  await user.click(sidebar.getByRole('button', { name: 'ย่อแถบเมนู' }));
-  expect(view.container.querySelector('.portal-shell.is-collapsed')).toBeTruthy();
+  await user.click(toggle);
+  expect(sidebar.getByRole('button', { name: 'ขยายแถบเมนู' }).getAttribute('aria-expanded')).toBe(
+    'false',
+  );
   view.unmount();
   navigation.path = '/loans';
-  const next = render(portal(<p>Loan page</p>, client));
-  expect(next.container.querySelector('.portal-shell.is-collapsed')).toBeTruthy();
+  render(portal(<p>Loan page</p>, client));
+  await user.click(screen.getByRole('button', { name: 'ขยายแถบเมนู' }));
   expect(screen.getByRole('link', { name: 'ยืมครุภัณฑ์' }).getAttribute('aria-current')).toBe(
     'page',
   );
-  await user.click(screen.getByRole('button', { name: 'ขยายแถบเมนู' }));
   expect(screen.queryByRole('link', { name: 'Audit Log' })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'บัญชีและการจัดการ' }));
   expect(screen.getByRole('link', { name: 'Audit Log' })).toBeTruthy();
