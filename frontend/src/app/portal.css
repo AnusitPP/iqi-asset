@@ -59,6 +59,24 @@ body {
   color: var(--portal-text);
   background: #fff;
 }
+.portal-sidebar-edge-toggle {
+  position: absolute;
+  top: 88px;
+  right: -14px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--portal-border);
+  border-radius: 50%;
+  background: var(--portal-surface);
+  color: var(--portal-muted);
+}
+.portal-sidebar-edge-toggle:hover {
+  background: var(--portal-light);
+  color: var(--portal-text);
+}
 .portal-sidebar-brand-row {
   flex: 0 0 auto;
   display: flex;
@@ -68,30 +86,16 @@ body {
 }
 .portal-brand {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
   min-width: 0;
   flex: 1;
 }
 .portal-brand-mark {
   flex-shrink: 0;
   display: block;
-}
-.portal-brand-copy {
-  display: grid;
-  gap: 1px;
-  white-space: nowrap;
-}
-.portal-brand-copy strong {
-  font-size: 14px;
-  font-weight: 750;
-  letter-spacing: -0.4px;
-}
-.portal-brand-copy small {
-  font-size: 8px;
-  font-weight: 650;
-  letter-spacing: 1.15px;
-  color: var(--portal-muted);
+  max-width: 100%;
 }
 .portal-icon-button {
   display: inline-flex;
@@ -264,7 +268,6 @@ button.portal-sidebar-profile > svg {
 .portal-sidebar-inner.is-collapsed .portal-brand {
   flex: 0;
 }
-.portal-sidebar-inner.is-collapsed .portal-brand-copy,
 .portal-sidebar-inner.is-collapsed .portal-nav-label,
 .portal-sidebar-inner.is-collapsed .portal-nav-planned,
 .portal-sidebar-inner.is-collapsed .portal-profile-copy {
@@ -731,7 +734,7 @@ button.portal-sidebar-profile > svg {
   padding: 0 !important;
   display: flex;
   flex-direction: column;
-  height: calc(100dvh - 72px);
+  height: 100dvh;
 }
 .portal-drawer-body .portal-sidebar-inner {
   min-height: 0;
@@ -907,7 +910,6 @@ button.portal-sidebar-profile > svg {
   background: #ffffff;
   color: #343a40;
 }
-.portal-sidebar-inner .portal-brand-copy small,
 .portal-sidebar-inner .portal-nav-group-button,
 .portal-sidebar-inner .portal-icon-button {
   color: #687581;

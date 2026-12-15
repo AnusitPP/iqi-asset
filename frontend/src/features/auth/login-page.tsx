@@ -1,6 +1,6 @@
 'use client';
-import { Button } from '@mantine/core';
-import { ArrowRight, Box, ClipboardCheck, ShieldCheck } from 'lucide-react';
+import { Button, Image } from '@mantine/core';
+import { ArrowRight, CircleHelp, ShieldCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuthSession } from './auth-provider';
@@ -32,38 +32,66 @@ export function LoginPage() {
   return (
     <main className={styles.page}>
       <section className={styles.story} aria-label="IQI Asset Checker">
-        <div className={styles.brand}>
-          <span className={styles.brandIcon}>
-            <Box size={23} />
-          </span>{' '}
-          IQI <span className={styles.brandCaption}>ASSET CHECKER</span>
-        </div>
         <div className={styles.storyContent}>
+          <div className={styles.brand}>
+            <div className={styles.brandLogo}>
+              <Image src="/assets/images/step-cmu-logo-white.png" alt="STeP CMU" />
+            </div>
+            <span className={styles.brandLabel}>
+              <strong>IQI</strong>
+              <span>ASSET CHECKER</span>
+            </span>
+          </div>
           <span className={styles.eyebrow}>YOUR EVERYDAY WORKSPACE</span>
           <h1 className={styles.headline}>
             จัดการครุภัณฑ์
             <br />
             ให้เป็นเรื่องง่าย<span className={styles.dot}>.</span>
+            <svg
+              aria-hidden="true"
+              focusable="false"
+              className={styles.headingWave}
+              viewBox="0 0 600 105"
+              preserveAspectRatio="none"
+              fill="none"
+            >
+              <defs>
+                <linearGradient id="login-wave-gold">
+                  <stop offset="0%" stopColor="#E8B72B" stopOpacity="0" />
+                  <stop offset="25%" stopColor="#E8B72B" />
+                  <stop offset="40%" stopColor="#FFF9D4" />
+                  <stop offset="55%" stopColor="#FFD54A" />
+                  <stop offset="80%" stopColor="#F5C542" stopOpacity=".7" />
+                  <stop offset="100%" stopColor="#E8B72B" stopOpacity="0" />
+                </linearGradient>
+                <filter id="login-wave-glow" x="-30%" y="-100%" width="160%" height="300%">
+                  <feGaussianBlur stdDeviation="6" />
+                </filter>
+              </defs>
+              <path
+                d="M 5 65 C 220 -38, 255 143, 595 35"
+                stroke="url(#login-wave-gold)"
+                strokeWidth="13.5"
+                filter="url(#login-wave-glow)"
+                opacity=".75"
+              />
+              <path
+                d="M 5 65 C 220 -38, 255 143, 595 35"
+                stroke="url(#login-wave-gold)"
+                strokeWidth="2"
+                vectorEffect="non-scaling-stroke"
+              />
+            </svg>
           </h1>
-          <p className={styles.description}>
-            ค้นหา ยืม–คืน และติดตามครุภัณฑ์
+          {/* <p className={styles.description}>
+            ยืม–คืน และติดตามครุภัณฑ์
             <br />
             ครบทุกขั้นตอน ในพื้นที่เดียว
-          </p>
-          <div className={styles.features}>
-            <span>
-              <Box size={16} /> ค้นหาครุภัณฑ์
-            </span>
-            <span>
-              <ClipboardCheck size={16} /> ติดตามคำขอ
-            </span>
-          </div>
+          </p> */}
         </div>
-        <span className={styles.storyFooter}>IQI ASSET MANAGEMENT</span>
       </section>
       <section className={styles.loginPanel} aria-labelledby="login-title">
         <div className={styles.form}>
-          <span className={styles.welcome}>พร้อมสำหรับวันทำงานของคุณ</span>
           <h2 id="login-title" className={styles.loginTitle}>
             ยินดีต้อนรับกลับมา
           </h2>
@@ -82,6 +110,11 @@ export function LoginPage() {
             size="lg"
             variant="default"
             className={styles.googleButton}
+            classNames={{
+              inner: styles.googleButtonInner,
+              label: styles.googleButtonLabel,
+              section: styles.googleButtonSection,
+            }}
             leftSection={
               <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24">
                 <path
@@ -107,17 +140,20 @@ export function LoginPage() {
             เข้าสู่ระบบด้วย Google
           </Button>
           <div className={styles.security}>
-            <ShieldCheck size={18} aria-hidden="true" />
+            <ShieldCheck size={32} aria-hidden="true" />
             <p>
               เข้าใช้งานอย่างปลอดภัย<small>สิทธิ์การใช้งานเป็นไปตามบัญชีที่ได้รับอนุญาต</small>
             </p>
           </div>
-          <p className={styles.help}>หากไม่สามารถเข้าสู่ระบบได้ กรุณาติดต่อผู้ดูแลระบบ</p>
+          <p className={styles.help}>
+            <CircleHelp size={18} aria-hidden="true" />
+            หากไม่สามารถเข้าสู่ระบบได้ กรุณาติดต่อผู้ดูแลระบบ
+          </p>
         </div>
-        <footer className={styles.footer}>
-          IQI Asset Checker <span>ศูนย์กลางบริการครุภัณฑ์</span>
-        </footer>
       </section>
+      <footer className={styles.footer}>
+        IQI Asset Checker <span>ศูนย์กลางบริการครุภัณฑ์</span>
+      </footer>
     </main>
   );
 }
