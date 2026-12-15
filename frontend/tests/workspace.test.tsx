@@ -123,6 +123,9 @@ it.each([true, false])(
     );
     if (authenticated) {
       expect(screen.getByText('Home content')).toBeTruthy();
+      expect(
+        screen.getAllByRole('img', { name: 'STeP CMU' }).map((image) => image.getAttribute('src')),
+      ).toEqual(['/assets/images/step-cmu-logo.png']);
       expect(navigation.replace).not.toHaveBeenCalled();
     } else {
       await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/login'));
@@ -158,6 +161,9 @@ it('opens the grouped mobile menu and closes it after navigation', async () => {
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'เปิดเมนู' }));
   const drawer = screen.getByRole('dialog', { name: 'เมนูหลัก' });
+  expect(within(drawer).queryByRole('button', { name: 'ปิดเมนู' })).toBeNull();
+  expect(within(drawer).getByRole('img', { name: 'STeP CMU' })).toBeTruthy();
+  expect(within(drawer).getByRole('button', { name: 'ออกจากระบบ' })).toBeTruthy();
   expect(within(drawer).getByRole('link', { name: 'ยืมครุภัณฑ์' }).getAttribute('href')).toBe(
     '/loans',
   );

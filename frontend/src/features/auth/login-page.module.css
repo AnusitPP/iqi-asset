@@ -1,18 +1,19 @@
 .page {
   min-height: 100svh;
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  background-color: #13273b;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+  grid-template-rows: 1fr auto;
+  background-color: #062342;
   background-image:
-    linear-gradient(90deg, rgb(9 22 37 / 80%), rgb(9 22 37 / 25%)),
-    url('/assets/images/pic-cmu.jpg');
+    radial-gradient(ellipse at 87% 3%, rgb(20 181 203 / 34%), transparent 48%),
+    linear-gradient(180deg, rgb(4 29 59 / 45%), rgb(8 44 75 / 5%) 78%, rgb(3 30 52 / 67%)),
+    url('/assets/images/twilight-dome-campus.webp');
   background-size: cover;
-  background-position: center;
-  color: #29271f;
+  background-position: center 65%;
+  color: #0c1d39;
 }
 .story {
-  padding: 42px 10%;
-  background: transparent;
+  padding: clamp(24px, 4.4vh, 48px) 8% 40px 12%;
   color: #fff;
   position: relative;
   overflow: hidden;
@@ -20,95 +21,131 @@
   flex-direction: column;
 }
 .brand {
+  margin-bottom: clamp(24px, 3.5vh, 36px);
+}
+.brandLogo {
+  position: relative;
+  width: min(100%, clamp(200px, 16vw, 290px));
+}
+.brandLogo::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: url('/assets/images/step-cmu-logo.png') center / 100% 100% no-repeat;
+  clip-path: inset(0 27.7% 91% 55.7%);
+  pointer-events: none;
+}
+.brandLabel {
   display: flex;
   align-items: center;
-  gap: 10px;
-  font-size: 24px;
-  font-weight: 800;
-  letter-spacing: -0.6px;
+  gap: 16px;
+  margin-top: 15px;
+  font-size: clamp(11px, 1.1vw, 15px);
+  font-weight: 700;
+  letter-spacing: 1.6px;
 }
-.brandIcon {
-  color: #29271f;
-  background: #f8c522;
-  width: 43px;
-  height: 43px;
-  display: grid;
-  place-items: center;
-  border-radius: 12px;
-}
-.brandCaption {
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 1.7px;
-  border-left: 1px solid rgb(255 255 255 / 35%);
-  padding-left: 14px;
-  margin-left: 4px;
+.brandLabel strong {
+  border-right: 1px solid rgb(255 255 255 / 70%);
+  padding-right: 16px;
+  font-size: clamp(21px, 2vw, 29px);
+  letter-spacing: 0;
 }
 .storyContent {
   width: 100%;
-  max-width: 490px;
+  max-width: 690px;
   margin: auto;
-  padding: 56px 0 36px;
+  padding-left: calc(5% + clamp(24px, 6.5vw, 128px));
 }
 .eyebrow {
-  font-size: 10px;
+  display: inline-block;
+  border-left: 5px solid #ffc94b;
+  padding-left: 12px;
+  font-size: clamp(10px, 0.9vw, 14px);
   font-weight: 700;
   letter-spacing: 2.2px;
   color: #ffe18a;
 }
 .headline {
-  font-size: clamp(34px, 3.4vw, 54px);
-  line-height: 1.4;
+  width: fit-content;
+  max-width: 100%;
+  font-size: clamp(29px, 3.5vw, 56px);
+  line-height: 1.22;
   letter-spacing: -1.7px;
   font-weight: 700;
-  margin: 20px 0;
+  margin: 18px 0 20px;
+  text-shadow: 0 2px 20px rgb(2 25 51 / 55%);
+}
+.headingWave {
+  display: block;
+  width: 100%;
+  height: clamp(22px, 3vw, 38px);
+  margin-top: 6px;
 }
 .dot {
   color: #ffd233;
 }
 .description {
-  font-size: 15px;
-  line-height: 1.9;
-  color: #e2e9ef;
+  font-size: clamp(14px, 1.25vw, 19px);
+  line-height: 1.5;
+  color: #fff;
   margin: 0;
+  text-shadow: 0 2px 8px #03203e;
 }
-.features {
-  display: flex;
-  gap: 24px;
-  color: #f1e2b4;
-  font-size: 12px;
-}
-.features > span {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.storyFooter {
-  font-size: 9px;
-  letter-spacing: 2px;
-  color: #c7d2dd;
+@media (min-width: 861px) {
+  .page {
+    --login-column-height: clamp(420px, 68svh, 510px);
+  }
+  .page .story,
+  .page .loginPanel {
+    padding-block: clamp(24px, 4.4vh, 48px);
+  }
+  .storyContent,
+  .form {
+    min-height: var(--login-column-height);
+  }
+  .storyContent {
+    display: grid;
+    grid-template-rows: auto auto auto 1fr;
+  }
+  .eyebrow {
+    justify-self: start;
+  }
+  .description {
+    align-self: end;
+  }
 }
 .loginPanel {
   position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 70px 42px 100px;
+  padding: 50px 12% 56px 5%;
 }
 .form {
   width: 100%;
-  max-width: 460px;
-  padding: 44px 40px;
-  border: 1px solid rgb(255 255 255 / 65%);
-  border-radius: 24px;
-  background: #fffffff5;
-  box-shadow: 0 24px 80px rgb(0 0 0 / 22%);
+  max-width: 480px;
+  min-width: 0;
+  padding: clamp(26px, 3vw, 50px) clamp(20px, 2.2vw, 34px);
+  padding-bottom: clamp(30px, 4vw, 48px);
+  border: 1px solid rgb(255 255 255 / 70%);
+  border-radius: 32px;
+  background: linear-gradient(145deg, rgb(255 255 255 / 85%), rgb(220 240 255 / 85%));
+  -webkit-backdrop-filter: blur(28px);
+  backdrop-filter: blur(28px);
+  box-shadow:
+    0 24px 64px rgb(3 23 43 / 22%),
+    inset 0 1px 2px rgb(255 255 255 / 80%),
+    inset 0 10px 18px -16px rgb(255 255 255 / 85%);
+  color: #0c1d39;
 }
-.welcome {
+.form::before {
+  content: '';
   display: block;
-  font-size: 12px;
-  color: #9b7b16;
-  margin-bottom: 14px;
+  width: 54px;
+  height: 5px;
+  margin-bottom: 18px;
+  border-radius: 9px;
+  background: #c28a0a;
 }
 .loginTitle {
   font-size: clamp(26px, 2.5vw, 34px);
@@ -119,8 +156,8 @@
 .loginDescription {
   font-size: 14px;
   line-height: 1.9;
-  color: #88877e;
-  margin: 0 0 32px;
+  color: #293e59;
+  margin: 0 0 clamp(20px, 3vw, 32px);
 }
 .feedback {
   display: grid;
@@ -130,10 +167,35 @@
   margin-bottom: 20px;
 }
 .googleButton {
-  height: 54px;
-  border-color: #deded6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 56px;
+  height: auto;
+  padding: 8px clamp(10px, 2vw, 16px);
+  border-color: #c5d3df;
+  border-radius: 15px;
+  background: #fff;
+  color: #0c1d39;
   font-size: 14px;
-  box-shadow: 0 2px 3px #24241404;
+  box-shadow: 0 4px 14px rgb(10 34 60 / 10%);
+}
+.googleButtonInner {
+  height: auto;
+  min-width: 0;
+  gap: clamp(8px, 1.2vw, 16px);
+}
+.googleButtonLabel {
+  height: auto;
+  min-width: 0;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.googleButtonSection[data-position] {
+  margin-inline: 0;
+  flex-shrink: 0;
 }
 .googleButton:hover {
   background: #fffcf0;
@@ -147,84 +209,85 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  margin-top: 28px;
-  padding: 18px;
-  background: #f8f8f5;
-  border-radius: 10px;
-  color: #7e816b;
+  margin-top: clamp(18px, 2.5vw, 28px);
+  padding: 9px clamp(14px, 2vw, 18px);
+  border: 1px solid rgb(255 255 255 / 76%);
+  background: linear-gradient(145deg, rgb(255 249 229 / 82%), rgb(250 231 182 / 66%));
+  border-radius: 16px;
+  color: #9d6b00;
+}
+.security svg,
+.help svg {
+  flex-shrink: 0;
 }
 .security p {
-  font-size: 12px;
+  font-size: clamp(14px, 1.2vw, 17px);
+  font-weight: 700;
   margin: 0;
-  color: #686b5c;
+  color: #132039;
 }
 .security small {
   display: block;
   margin-top: 4px;
-  font-size: 11px;
-  color: #919487;
+  font-size: clamp(12px, 1.05vw, 15px);
+  font-weight: 400;
+  color: #435067;
 }
 .help {
-  margin: 28px 0 0;
-  font-size: 11px;
+  margin: clamp(18px, 2.5vw, 28px) 0 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 13px;
   line-height: 1.8;
-  color: #96958d;
+  color: #435067;
   text-align: center;
 }
 .footer {
-  position: absolute;
-  bottom: 30px;
-  left: 32px;
-  right: 32px;
+  grid-column: 1 / -1;
+  margin: 0 clamp(20px, 4vw, 64px);
+  padding: 14px 0 18px;
+  border-top: 1px solid rgb(255 255 255 / 45%);
   display: flex;
   justify-content: space-between;
-  font-size: 10px;
-  color: #e2e9ef;
+  gap: 12px;
+  font-size: 12px;
+  color: #fff;
 }
-@media (min-width: 1600px) {
-  .story {
-    padding-inline: 16%;
-  }
-}
-@media (max-width: 760px) {
+@media (max-width: 860px) {
   .page {
     grid-template-columns: 1fr;
-    background-position: 48% center;
+    grid-template-rows: auto auto 1fr;
   }
   .story {
-    padding: 24px;
-  }
-  .brand {
-    font-size: 21px;
+    padding: 28px 20px 8px;
   }
   .storyContent {
     margin: 0;
     max-width: none;
-    padding: 32px 0 14px;
+    padding: 0;
+  }
+  .brandLogo {
+    width: min(100%, clamp(210px, 65vw, 280px));
   }
   .headline {
-    font-size: 34px;
-    margin: 12px 0;
+    font-size: clamp(30px, 9vw, 44px);
+    margin: 12px 0 14px;
   }
   .description {
-    font-size: 13px;
-  }
-  .features,
-  .storyFooter {
-    display: none;
+    font-size: clamp(15px, 4vw, 18px);
   }
   .loginPanel {
-    padding: 38px 24px 90px;
+    padding: 18px 20px 28px;
   }
   .form {
-    padding: 30px 24px;
+    padding: 30px 20px 34px;
   }
   .loginTitle {
     font-size: 27px;
   }
   .footer {
-    left: 24px;
-    right: 24px;
-    bottom: 20px;
+    align-self: end;
   }
 }

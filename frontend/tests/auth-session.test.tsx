@@ -95,5 +95,8 @@ it('offers Google sign-in for an anonymous session', async () => {
   expect(
     (await screen.findByRole('link', { name: 'เข้าสู่ระบบด้วย Google' })).getAttribute('href'),
   ).toBe('/api/auth/google');
+  expect(screen.getByRole('img', { name: 'STeP CMU' }).getAttribute('src')).toBe(
+    '/assets/images/step-cmu-logo-white.png',
+  );
   expect(navigation.replace).not.toHaveBeenCalled();
 });

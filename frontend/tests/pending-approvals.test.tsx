@@ -50,7 +50,6 @@ function mount({ role = 'ADMIN', collapsed = false, page = true } = {}) {
           collapsed={collapsed}
           groups={{}}
           onToggleGroup={() => {}}
-          onToggleCollapse={() => {}}
           onLogout={() => {}}
           leaving={false}
         />
