@@ -9,7 +9,7 @@ export const systemService = {
       body: { row, values },
     });
   },
-  addAssetReportEntry(api: ApiClient, body: Record<string, string | string[] | boolean>) {
+  addAssetReportEntry(api: ApiClient, body: Record<string, string>) {
     return api.request('/api/sheets/asset-report', z.object({ ok: z.literal(true) }), {
       method: 'POST',
       body,

@@ -79,7 +79,7 @@ export function createApp(service, config) {
     readStaffNicknames,
   });
   registerMailRoutes(app, { lendingLedger, readStaffNicknames });
-  registerSheetsRoutes(app, { adapter: service.adapter, catalogEditor });
+  registerSheetsRoutes(app, { adapter: service.adapter });
   registerLoansRoutes(app, {
     lendingLedger,
     loanRequests,

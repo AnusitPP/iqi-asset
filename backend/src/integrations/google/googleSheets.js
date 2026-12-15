@@ -59,10 +59,7 @@ export class GoogleSheets {
     });
     return data.values || [];
   }
-  assertReportWriteAllowed() {
-    assertReportWriteAllowed(this.config.spreadsheetId);
-  }
-  async appendAssetReportEntry(values, catalogRow) {
+  async appendAssetReportEntry(values) {
     const spreadsheetId = this.config.spreadsheetId;
     assertReportWriteAllowed(spreadsheetId);
     const range = quote(reportTitle);
@@ -75,45 +72,6 @@ export class GoogleSheets {
       Object.keys(values).some((field) => headers.filter((header) => header === field).length !== 1)
     )
       throw Object.assign(new Error('หัวคอลัมน์รายงานไม่ตรงกับแบบฟอร์ม'), { status: 422 });
-    if (catalogRow) {
-      const metadata = await this.api.spreadsheets.get({
-        spreadsheetId,
-        fields: 'sheets(properties(sheetId,title))',
-      });
-      const append = (title, row) => {
-        const sheet = metadata.data.sheets.find((s) => s.properties.title === title);
-        if (!sheet) throw Object.assign(new Error('ไม่พบชีต ' + title), { status: 404 });
-        return {
-          appendCells: {
-            sheetId: sheet.properties.sheetId,
-            fields: 'userEnteredValue',
-            rows: [
-              {
-                values: row.map((value) => ({
-                  userEnteredValue:
-                    typeof value === 'number'
-                      ? { numberValue: value }
-                      : { stringValue: String(value ?? '') },
-                })),
-              },
-            ],
-          },
-        };
-      };
-      await this.api.spreadsheets.batchUpdate({
-        spreadsheetId,
-        requestBody: {
-          requests: [
-            append(
-              reportTitle,
-              headers.map((header) => (Object.hasOwn(values, header) ? values[header] : '')),
-            ),
-            append('พร้อมยืม', catalogRow),
-          ],
-        },
-      });
-      return;
-    }
     await this.api.spreadsheets.values.append({
       spreadsheetId,
       range: `${range}!A1:${columnName(headers.length - 1)}`,

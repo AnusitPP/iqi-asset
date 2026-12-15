@@ -426,6 +426,7 @@ export function ReportPreview() {
       <Group mb="md">
         {can('SHEETS_ADD') && (
           <ReportEntryForm
+            api={api}
             onSaved={() => {
               void report.refetch();
             }}

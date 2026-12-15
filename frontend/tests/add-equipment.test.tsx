@@ -3,7 +3,6 @@ import { cleanup, render, screen, waitFor, fireEvent } from '@testing-library/re
 import userEvent from '@testing-library/user-event';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { ReportEntryForm } from '../src/features/sheets/report-entry-form';
 import { AddEquipment } from '../src/features/lending/add-equipment';
 const state = vi.hoisted(() => ({ role: 'STAFF', request: vi.fn(), prepare: vi.fn() }));
 vi.mock('../src/services/photos.service', () => ({
@@ -18,21 +17,17 @@ vi.mock('../src/features/photos/photo-utils', async (importOriginal) => ({
   ),
 }));
 vi.mock('../src/features/auth/auth-provider', () => ({
-  useAuthSession: () => ({
-    can: () => true,
-    user: { role: state.role },
-    api: { request: state.request },
-  }),
+  useAuthSession: () => ({ user: { role: state.role }, api: { request: state.request } }),
 }));
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
 });
-function mount(report = false) {
+function mount() {
   render(
     <MantineProvider env="test">
       <QueryClientProvider client={new QueryClient()}>
-        {report ? <ReportEntryForm onSaved={() => {}} /> : <AddEquipment disabled={false} />}
+        <AddEquipment disabled={false} />
       </QueryClientProvider>
     </MantineProvider>,
   );
@@ -186,36 +181,4 @@ it('submits all three prepared photos in one save without publishing a partial r
   expect(state.request.mock.calls.some(([path]) => path.endsWith('/photos'))).toBe(false);
   expect(state.prepare).toHaveBeenCalledTimes(3);
   expect(state.prepare).toHaveBeenCalledWith(expect.any(File), 900 * 1024);
-});
-
-it('adds report photos and opts into the loan catalog only on request', async () => {
-  state.request.mockImplementation(async (path) =>
-    path.endsWith('/preview') ? { preview: 'data:image/jpeg;base64,YQ==' } : { ok: true },
-  );
-  mount(true);
-  const user = userEvent.setup();
-  await user.click(screen.getByText('เพิ่มรายการลงชีต'));
-  await user.type(screen.getByLabelText(/เลขครุภัณฑ์/), 'ABC');
-  await user.type(screen.getByLabelText(/ชื่ออุปกรณ์/), 'Mouse');
-  const checkbox = screen.getByRole('checkbox', { name: /เพิ่มเข้ารายการยืม/ });
-  expect((checkbox as HTMLInputElement).checked).toBe(false);
-  await user.click(checkbox);
-  await user.upload(
-    document.querySelector('input[type=file]') as HTMLInputElement,
-    new File(['photo'], 'abc.jpg', { type: 'image/jpeg' }),
-  );
-  await screen.findByText('abc.jpg');
-  expect(screen.getByText(/ใส่ลิงก์ Google Drive ให้ครบ 1 รูป/)).toBeTruthy();
-  expect((screen.getByLabelText('รูป (ลิงก์)') as HTMLTextAreaElement).disabled).toBe(true);
-  await user.click(screen.getByText('บันทึกลงชีต'));
-  await screen.findByText('เพิ่มลงรายงานและรายการพร้อมยืมแล้ว');
-  expect(state.request).toHaveBeenCalledWith('/api/sheets/asset-report', expect.anything(), {
-    method: 'POST',
-    body: expect.objectContaining({
-      assetNumber: 'ABC',
-      addToLoan: true,
-      category: 'อื่นๆ',
-      uploads: ['data:image/jpeg;base64,YQ=='],
-    }),
-  });
 });
