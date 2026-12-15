@@ -65,7 +65,10 @@ export const myRequestsSchema = z.object({
   ),
 });
 
-export function canAccess(user: AccountUser | null | undefined, permission: string) {
+export function canAccess(
+  user: Pick<AccountUser, 'role' | 'permissions'> | null | undefined,
+  permission: string,
+) {
   if (!user) return false;
   const rolePermissions = permissionsForRole(user.role, true);
   return (

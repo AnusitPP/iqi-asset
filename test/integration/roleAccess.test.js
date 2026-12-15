@@ -71,6 +71,7 @@ test('three roles enforce page-related API access while staff can borrow, return
     ['/api/status', 403, 200, 200],
     ['/api/loans', 403, 200, 200],
     ['/api/admin/users', 403, 200, 200],
+    ['/api/admin/users/view-preview', 403, 403, 200],
     ['/api/audit', 403, 403, 200],
   ];
   for (const [path, ...statuses] of matrix) {
@@ -79,6 +80,12 @@ test('three roles enforce page-related API access while staff can borrow, return
       assert.equal(response.status, statuses[index], `${role}: ${path}`);
     }
   }
+  const { records } = await fetch(base + '/api/admin/users/view-preview', {
+    headers: headers('owner'),
+  }).then((r) => r.json());
+  assert.deepEqual(records.map((account) => account.role).sort(), ['ADMIN', 'STAFF']);
+  for (const account of records)
+    assert.deepEqual(Object.keys(account).sort(), ['id', 'name', 'permissions', 'role']);
   const staffMe = await fetch(base + '/api/auth/me', { headers: headers('staff') }).then(
     (response) => response.json(),
   );

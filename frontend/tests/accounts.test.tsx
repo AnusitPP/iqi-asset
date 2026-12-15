@@ -15,6 +15,7 @@ import {
   type AccountUser,
 } from '../src/types/account';
 import { AdminPermissionsPage } from '../src/features/users/admin-permissions-page';
+import { AccountViewPreview } from '../src/features/users/account-view-preview';
 import { UsersPage } from '../src/features/users/users-page';
 import { AuditPage } from '../src/features/audit/audit-page';
 import { MyRequestsPage } from '../src/features/my-requests/my-requests-page';
@@ -570,4 +571,16 @@ it('lets only the Super Admin save page and action permissions for one admin', a
   expect(users.find((user) => user.id === 'admin')?.permissions).toContain('SHEETS_ADD');
   expect(users.find((user) => user.id === 'admin')?.permissions).not.toContain('MAIL_SEND');
   expect(users.find((user) => user.id === 'owner')?.permissions).toEqual(['*']);
+});
+
+it('checks a staff path in preview without opening the real page', async () => {
+  transport.mockResolvedValueOnce(Response.json({ records: [makeUser('staff')] }));
+  const actor = userEvent.setup();
+  mount(<AccountViewPreview />);
+  await actor.click(await screen.findByPlaceholderText('เลือกบัญชี'));
+  await actor.click(await screen.findByRole('option', { name: /Staff Example/ }));
+  await actor.type(screen.getByLabelText('ทดสอบเปิดหน้าจากลิงก์'), '/sheets');
+  await actor.click(screen.getByRole('button', { name: 'ตรวจสิทธิ์' }));
+  expect(screen.getByText(/บัญชีนี้ไม่มีสิทธิ์เปิดหน้า/)).toBeTruthy();
+  expect(transport).toHaveBeenCalledTimes(1);
 });
