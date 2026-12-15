@@ -3,6 +3,26 @@ import { z } from 'zod';
 import { ApiClient } from '../src/lib/api-client';
 
 describe('friendly API errors', () => {
+  it('reports a slow read as a timeout and leaves writes without a read deadline', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort());
+    const transport = vi.fn<typeof fetch>(async (_path, init) => {
+      init?.signal?.throwIfAborted();
+      return Response.json({});
+    });
+    try {
+      const api = new ApiClient(undefined, transport);
+      await expect(api.request('/api/my-requests', z.object({}))).rejects.toMatchObject({
+        status: 504,
+        message: 'โหลดข้อมูลนานกว่าปกติ กรุณาลองโหลดใหม่',
+      });
+      expect(timeout).toHaveBeenCalledWith(15_000);
+      await expect(api.request('/api/loans', z.object({}), { method: 'POST' })).resolves.toEqual(
+        {},
+      );
+    } finally {
+      timeout.mockRestore();
+    }
+  });
   it.each([400, 401, 403, 404, 409, 410, 413, 422, 429, 500, 501, 502, 503, 504])(
     'handles JSON and platform errors for status %i without displaying codes',
     async (status) => {
