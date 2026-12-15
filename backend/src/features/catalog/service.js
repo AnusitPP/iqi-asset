@@ -29,7 +29,7 @@ export class CatalogEditor {
     this.adapter = ledger.adapter;
     this.store = store;
   }
-  create(body) {
+  create(body, report, addToLoan = true) {
     const record = {
       asset: validateRequiredText(body?.asset, 200),
       serial: validateRequiredText(body?.serial ?? '', 200, false),
@@ -49,9 +49,28 @@ export class CatalogEditor {
     }
     return this.ledger.withWriteLock(() =>
       writeLocked(this.adapter, async () => {
-        const grid = await this.adapter.readReadyToBorrow();
-        const headers = catalogHeaders(grid);
+        const grid = addToLoan ? await this.adapter.readReadyToBorrow() : [];
+        const headers = addToLoan ? catalogHeaders(grid) : [];
+        if (report) {
+          this.adapter.assertReportWriteAllowed?.();
+          const [fields, ...rows] = await this.adapter.readAssetReportExport();
+          const assetIndex = fields?.indexOf('เลขครุภัณฑ์');
+          const serialIndex = fields?.indexOf('S/N');
+          if (
+            rows.some(
+              (row) =>
+                String(row[assetIndex] ?? '')
+                  .trim()
+                  .toLowerCase() === record.asset.toLowerCase() &&
+                String(row[serialIndex] ?? '')
+                  .trim()
+                  .toLowerCase() === record.serial.toLowerCase(),
+            )
+          )
+            fail(409, 'มีเลขครุภัณฑ์และ S/N นี้ในรายงานแล้ว');
+        }
         if (
+          addToLoan &&
           readyToBorrowData(grid).records.some(
             (entry) => assetIdentityKey(entry) === assetIdentityKey(record),
           )
@@ -62,7 +81,7 @@ export class CatalogEditor {
           buffers.push(
             await preparePhoto(Buffer.from(photo.slice(photo.indexOf(',') + 1), 'base64')),
           );
-        if (!headers.includes('หมวดหมู่')) {
+        if (addToLoan && !headers.includes('หมวดหมู่')) {
           await this.adapter.addReadyToBorrowCategory(headers.length);
           headers.push('หมวดหมู่');
         }
@@ -81,11 +100,18 @@ export class CatalogEditor {
             'S/N': record.serial,
             ชื่ออุปกรณ์: record.name,
             หมวดหมู่: record.category,
-            วันที่อัปเดตล่าสุด: formatBangkokTimestamp(),
-            'รูป (ลิงก์)': links,
+            วันที่อัปเดตล่าสุด: report?.['วันที่อัปเดตล่าสุด'] ?? formatBangkokTimestamp(),
+            'รูป (ลิงก์)': links || report?.['รูป (ลิงก์)'] || '',
           };
+          const row = headers.map((header) =>
+            Object.hasOwn(values, header) ? values[header] : '',
+          );
           appendStarted = true;
-          await this.adapter.appendReadyToBorrow(headers.map((header) => values[header] ?? ''));
+          if (report) {
+            report['รูป (ลิงก์)'] = values['รูป (ลิงก์)'];
+            return await this.adapter.appendAssetReportEntry(report, addToLoan ? row : undefined);
+          }
+          await this.adapter.appendReadyToBorrow(row);
           const saved = readyToBorrowData(await this.adapter.readReadyToBorrow()).records.filter(
             (entry) => assetIdentityKey(entry) === assetIdentityKey(record),
           );
@@ -93,7 +119,12 @@ export class CatalogEditor {
             fail(409, 'บันทึกแล้วแต่ยืนยันรายการไม่ได้ กรุณาโหลดข้อมูลล่าสุด');
           return saved[0];
         } catch (error) {
-          if (appendStarted) {
+          if (appendStarted && report) {
+            const status = error.status ?? error.response?.status;
+            if (!status || status >= 500 || status === 408)
+              fail(409, 'ยังยืนยันการบันทึกไม่ได้ กรุณาโหลดรายงานล่าสุดก่อนลองใหม่');
+          }
+          if (appendStarted && !report) {
             let current;
             try {
               current = readyToBorrowData(await this.adapter.readReadyToBorrow()).records;
