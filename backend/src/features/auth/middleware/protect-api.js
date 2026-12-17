@@ -19,7 +19,11 @@ export function protectApi(req, res, next) {
   let permission;
   if ((path === '/api/loan-catalog' && req.method !== 'GET') || /^\/api\/loan-catalog\//.test(path))
     permission = 'ASSET_EDIT';
-  else if (path.startsWith('/api/catalog-photos/')) permission = 'LOAN_CREATE';
+  else if (path === '/api/loan-pickup-times' || path === '/api/return-times') {
+    if (!['GET', 'HEAD'].includes(req.method)) permission = 'USER_MANAGE';
+    else if (hasPermission(req.user, 'USER_MANAGE')) permission = 'USER_MANAGE';
+    else permission = path === '/api/return-times' ? 'RETURN_CREATE' : 'LOAN_CREATE';
+  } else if (path.startsWith('/api/catalog-photos/')) permission = 'LOAN_CREATE';
   else if (path.startsWith('/api/sheets/')) permission = 'SHEETS_VIEW';
   else if (path === '/api/mail/send' || path === '/api/mail/preview' || path === '/api/mail/mockup')
     permission = 'MAIL_VIEW';

@@ -1,4 +1,5 @@
 'use client';
+import { LendingTimeSlots } from '@/features/lending/lending-time-slots';
 import { TextInput } from '@mantine/core';
 import { returnFormSchema } from '@/types/lending';
 import { returnsService } from '@/services/returns.service';
@@ -30,6 +31,7 @@ export function ReturnRequestForm() {
         error={form.formState.errors.date?.message}
         disabled
       />
+      <LendingTimeSlots form={form} name="returnTime" busy={request.busy} />
     </LendingRequestForm>
   );
 }

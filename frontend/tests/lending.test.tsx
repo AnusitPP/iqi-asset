@@ -37,6 +37,8 @@ beforeEach(() => {
   submitted = [];
   transport.mockReset();
   transport.mockImplementation(async (path, options) => {
+    if (path === '/api/return-times') return Response.json({ times: ['14:30'] });
+    if (path === '/api/loan-pickup-times') return Response.json({ times: ['09:30', '13:30'] });
     if (path === '/api/loan-catalog' || path === '/api/return-catalog')
       return Response.json(catalog);
     submitted.push(JSON.parse(String(options?.body)));
@@ -73,6 +75,18 @@ async function selectAsset(mode: 'loan' | 'return') {
   if (mode === 'loan') await user.selectOptions(screen.getByLabelText(/^ทีม/), 'IQI');
   return user;
 }
+it('shows only enabled pickup slots in the loan form', async () => {
+  mount('loan');
+  await selectAsset('loan');
+  const group = screen.getByRole('radiogroup', { name: /เวลานัดรับ/ });
+  const firstSlot = within(group).getByRole('radio', { name: '09:30 น.' });
+  await userEvent.setup().click(firstSlot);
+  expect(firstSlot.getAttribute('aria-checked')).toBe('true');
+  expect(within(group).getByRole('radio', { name: '13:30 น.' })).toBeTruthy();
+  expect(within(group).queryByRole('radio', { name: '10:30 น.' })).toBeNull();
+  expect(within(group).queryByText('ไม่ระบุเวลา')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'ตั้งค่าเวลานัดรับ' })).toBeNull();
+});
 async function setLoanDates() {
   const user = userEvent.setup();
   for (const [label, date] of [
@@ -89,6 +103,7 @@ async function setLoanDates() {
       await user.click(screen.getByRole('button', { name: 'เดือนถัดไป' }));
     await user.click(screen.getByRole('button', { name: day }));
   }
+  await user.click(await screen.findByRole('radio', { name: '09:30 น.' }));
 }
 describe('Google authenticated loan and return forms', () => {
   it.each(['loan', 'return'] as const)('paginates %s equipment in groups of 12', async (mode) => {
@@ -125,7 +140,15 @@ describe('Google authenticated loan and return forms', () => {
     async (mode) => {
       const view = mount(mode);
       const user = await selectAsset(mode);
-      if (mode === 'loan') await user.type(screen.getByLabelText(/^เหตุผล/), 'Meeting');
+      if (mode === 'loan') {
+        await user.type(screen.getByLabelText(/^เหตุผล/), 'Meeting');
+        await user.click(screen.getByRole('button', { name: 'ส่งคำขอยืม' }));
+        expect(await screen.findByText('กรุณาเลือกเวลานัดรับ')).toBeTruthy();
+        expect(submitted).toHaveLength(0);
+      }
+      await user.click(
+        await screen.findByRole('radio', { name: mode === 'loan' ? '09:30 น.' : '14:30 น.' }),
+      );
       await user.click(
         screen.getByRole('button', { name: mode === 'loan' ? 'ส่งคำขอยืม' : 'ส่งคำขอคืน' }),
       );
@@ -141,14 +164,17 @@ describe('Google authenticated loan and return forms', () => {
     },
   );
   it('shows the selected borrower nickname in the return details', async () => {
-    transport.mockImplementation(async () =>
-      Response.json({
-        records: catalog.records.map((record) => ({
-          ...record,
-          borrower: 'Actual Borrower',
-          borrowerNickname: 'Nick',
-        })),
-      }),
+    const original = transport.getMockImplementation()!;
+    transport.mockImplementation(async (path, options) =>
+      path !== '/api/return-catalog'
+        ? original(path, options)
+        : Response.json({
+            records: catalog.records.map((record) => ({
+              ...record,
+              borrower: 'Actual Borrower',
+              borrowerNickname: 'Nick',
+            })),
+          }),
     );
     mount('return');
     await selectAsset('return');
@@ -321,6 +347,13 @@ describe('Google authenticated loan and return forms', () => {
     const user = await selectAsset('loan');
     await user.type(screen.getByLabelText(/^เหตุผล/), 'Meeting');
     await setLoanDates();
+    await user.click(screen.getByLabelText('วันที่นัดรับ'));
+    const pickupDay = new Intl.DateTimeFormat('th-TH-u-ca-gregory', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    }).format(new Date('2026-10-31T12:00:00+07:00'));
+    await user.click(screen.getByRole('button', { name: pickupDay }));
     await user.click(screen.getByRole('button', { name: 'ส่งคำขอยืม' }));
     expect(await screen.findByText(/ส่งคำร้องยืมสำเร็จ · L-test/)).toBeTruthy();
     expect(submitted[0]).toMatchObject({
@@ -328,6 +361,8 @@ describe('Google authenticated loan and return forms', () => {
       team: 'IQI',
       selectedAsset: { asset: 'MOUSE-001', serial: 'SN1' },
       purpose: 'Meeting',
+      pickupTime: '09:30',
+      pickupDate: '2026-10-31',
       start: '2026-10-30',
       due: '2026-11-06',
     });
@@ -346,6 +381,7 @@ describe('Google authenticated loan and return forms', () => {
     );
     mount('return');
     const user = await selectAsset('return');
+    await user.click(await screen.findByRole('radio', { name: '14:30 น.' }));
     await user.click(screen.getByRole('button', { name: 'ส่งคำขอคืน' }));
     expect(screen.getByRole('button', { name: 'ส่งคำขอคืน' })).toHaveProperty('disabled', true);
     await user.click(screen.getByRole('button', { name: 'ส่งคำขอคืน' }));
@@ -369,10 +405,12 @@ describe('Google authenticated loan and return forms', () => {
     expect(screen.getByLabelText(/^วันที่ส่งคืน/)).toHaveProperty('disabled', true);
     expect(screen.getByLabelText(/^ทีม/)).toHaveProperty('value', 'IQI');
     await user.type(screen.getByLabelText('หมายเหตุ (ถ้ามี)'), 'Complete');
+    await user.click(await screen.findByRole('radio', { name: '14:30 น.' }));
     await user.click(screen.getByRole('button', { name: 'ส่งคำขอคืน' }));
     await screen.findByText(/ส่งคำร้องคืนสำเร็จ · R-test/);
     expect(submitted[0]).toMatchObject({
       date: '2026-10-30',
+      returnTime: '14:30',
       team: 'IQI',
       notes: 'Complete',
       selectedAsset: { asset: 'MOUSE-001', serial: 'SN1' },
@@ -405,6 +443,7 @@ describe('Google authenticated loan and return forms', () => {
     });
     mount('return');
     const user = await selectAsset('return');
+    await user.click(await screen.findByRole('radio', { name: '14:30 น.' }));
     await user.click(screen.getByRole('button', { name: 'ส่งคำขอคืน' }));
     await screen.findByText('ยังยืนยันผลรายการไม่ได้ กรุณาตรวจสอบข้อมูลล่าสุดก่อนทำรายการซ้ำ');
     await user.click(screen.getByRole('button', { name: 'ส่งคำขอคืน' }));
@@ -455,10 +494,13 @@ describe('validation and cancellation', () => {
       team: 'IQI',
       notes: '',
       purpose: 'Meeting',
+      pickupTime: '09:30',
       start: '2026-10-30',
       due: '2026-11-06',
     };
     expect(loanFormSchema.safeParse(values).success).toBe(true);
+    expect(loanFormSchema.safeParse({ ...values, pickupDate: values.due }).success).toBe(true);
+    expect(loanFormSchema.safeParse({ ...values, pickupDate: '2026-11-07' }).success).toBe(false);
     for (const change of [{ start: '2026-10-29' }, { due: '2026-11-07' }, { due: '2026-10-29' }])
       expect(loanFormSchema.safeParse({ ...values, ...change }).success).toBe(false);
     expect(
