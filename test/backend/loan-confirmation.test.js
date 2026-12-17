@@ -69,6 +69,7 @@ test('loan endpoint confirms after saving, ignores payload email, and never conf
   registerLoansRoutes(
     {
       get() {},
+      put() {},
       patch() {},
       post: (_path, fn) => {
         handler = fn;

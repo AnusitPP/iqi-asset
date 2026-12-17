@@ -1,6 +1,8 @@
 declare module '@shared/features/lending/formConstants.js' {
   export const FORM_TEAMS: readonly string[];
   export const LOAN_TYPES: readonly string[];
+  export const PICKUP_TIMES: readonly string[];
+  export const PICKUP_TIME_PATTERN: RegExp;
   export const RETURN_TYPES: readonly string[];
   export const LOAN_TERMS: string;
   export const LOAN_NOTES: readonly string[];

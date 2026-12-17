@@ -34,6 +34,7 @@ test('only admins may serve another borrower; chosen identity reaches Sheets, au
   const recipients = [],
     emails = [];
   const adapter = {
+    readPickupTimes: async () => ['09:30'],
     readLoanSheets: async () => structuredClone(grids),
     readReadyToBorrow: async () => [
       ['เลขครุภัณฑ์', 'S/N', 'ชื่ออุปกรณ์'],
@@ -71,6 +72,7 @@ test('only admins may serve another borrower; chosen identity reaches Sheets, au
     identifier: 'A1',
     selectedAsset: { asset: 'A1', serial: 'SN1' },
     purpose: 'Meeting',
+    pickupTime: '09:30',
     start: '2026-11-09',
     due: '2026-11-10',
     notes: '',
@@ -183,6 +185,7 @@ test('only admins may serve another borrower; chosen identity reaches Sheets, au
         selectedAsset: { asset, serial },
         notes: '',
         date: '2026-11-09',
+        returnTime: '09:30',
         ownLoanIds: [grids.loans[1][0]],
         borrowerEmail: 'borrower@example.invalid',
       }),

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MantineProvider } from '@mantine/core';
@@ -81,6 +81,16 @@ beforeEach(() => {
   transport.mockImplementation(async (input, options) => {
     const path = String(input);
     const url = new URL(path, 'http://fixture.invalid');
+    if (['/api/loan-pickup-times', '/api/return-times'].includes(url.pathname)) {
+      const slots: Array<{ time: string; enabled: boolean }> =
+        options?.method === 'PUT'
+          ? JSON.parse(String(options.body)).slots
+          : [{ time: '09:30', enabled: true }];
+      return Response.json({
+        slots,
+        times: slots.filter((slot) => slot.enabled).map((slot) => slot.time),
+      });
+    }
     if (url.pathname === '/api/status')
       return Response.json({
         connected: true,
@@ -571,6 +581,29 @@ it('lets only the Super Admin save page and action permissions for one admin', a
   expect(users.find((user) => user.id === 'admin')?.permissions).toContain('SHEETS_ADD');
   expect(users.find((user) => user.id === 'admin')?.permissions).not.toContain('MAIL_SEND');
   expect(users.find((user) => user.id === 'owner')?.permissions).toEqual(['*']);
+});
+
+it('adds and toggles pickup times on the admin permissions page', async () => {
+  mount(<AdminPermissionsPage />);
+  const actor = userEvent.setup();
+  const pickup = within(screen.getByRole('region', { name: 'ตั้งค่าเวลานัดรับ' }));
+  const returning = within(screen.getByRole('region', { name: 'ตั้งค่าเวลานัดคืน' }));
+  await actor.click(await pickup.findByLabelText('เปิดเวลา 09:30 น.'));
+  expect(await returning.findByLabelText('เปิดเวลา 09:30 น.')).toHaveProperty('checked', true);
+  fireEvent.change(pickup.getByLabelText('เวลาใหม่'), { target: { value: '12:15' } });
+  await actor.click(pickup.getByRole('button', { name: 'เพิ่มเวลา' }));
+  expect(pickup.getByLabelText('เปิดเวลา 12:15 น.')).toHaveProperty('checked', true);
+  await actor.click(pickup.getByRole('button', { name: 'บันทึกเวลานัดรับ' }));
+  await screen.findByText('บันทึกเวลานัดรับแล้ว');
+  const request = transport.mock.calls.find(
+    ([path, options]) => path === '/api/loan-pickup-times' && options?.method === 'PUT',
+  );
+  expect(JSON.parse(String(request?.[1]?.body))).toEqual({
+    slots: [
+      { time: '09:30', enabled: false },
+      { time: '12:15', enabled: true },
+    ],
+  });
 });
 
 it('checks a staff path in preview without opening the real page', async () => {

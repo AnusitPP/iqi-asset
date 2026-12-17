@@ -1,11 +1,23 @@
 import { LENDING_STATUS } from '../../../../shared/features/lending/status.js';
-import { loanColumnMapping, LENDING_SHEETS } from '../../core/lending/schema.js';
+import {
+  loanColumnMapping,
+  LENDING_SHEETS,
+  RETURN_TIME_HEADER,
+} from '../../core/lending/schema.js';
 import { google } from 'googleapis';
 import { manageGoogleClient } from './request-manager.js';
 import { columnName } from '../../features/records/search.js';
+import {
+  PICKUP_TIMES,
+  PICKUP_TIME_PATTERN,
+} from '../../../../shared/features/lending/formConstants.js';
 const quote = (name) => `'${name.replaceAll("'", "''")}'`;
 const reportTitle = 'รายงานครุภัณฑ์ ปี 70';
 const reportTrashTitle = 'รายการที่ลบ';
+const appointmentKeys = {
+  pickup: 'iqi-loan-pickup-times',
+  return: 'iqi-return-times',
+};
 
 function assertReportWriteAllowed(spreadsheetId) {
   if (
@@ -299,7 +311,7 @@ export class GoogleSheets {
   async readLoanSheets() {
     const { data } = await this.api.spreadsheets.values.batchGet({
       spreadsheetId: this.config.spreadsheetId,
-      ranges: ["'รายการยืมครุภัณฑ์'!A:AZ", "'รายการคืนครุภัณฑ์'!A:T"],
+      ranges: ["'รายการยืมครุภัณฑ์'!A:AZ", "'รายการคืนครุภัณฑ์'!A:U"],
       valueRenderOption: 'FORMATTED_VALUE',
     });
     return { loans: data.valueRanges[0].values || [], returns: data.valueRanges[1].values || [] };
@@ -417,28 +429,120 @@ export class GoogleSheets {
       { range: `${quote(title)}!${column}${row}`, values: [[comment]] },
     ];
   }
-  async appendLoanRows(kind, rows, { email = '' } = {}) {
+  async readPickupSlots(kind = 'pickup') {
+    const { data } = await this.api.spreadsheets.get({
+      spreadsheetId: this.config.spreadsheetId,
+      fields: 'developerMetadata(metadataKey,metadataValue)',
+    });
+    const setting = data.developerMetadata?.find(
+      (item) => item.metadataKey === appointmentKeys[kind],
+    );
+    const slots = new Map(PICKUP_TIMES.map((time) => [time, !setting]));
+    for (const entry of setting?.metadataValue.split(',') ?? []) {
+      const disabled = entry.startsWith('!');
+      const time = disabled ? entry.slice(1) : entry;
+      if (PICKUP_TIME_PATTERN.test(time)) slots.set(time, !disabled);
+    }
+    return [...slots]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([time, enabled]) => ({ time, enabled }));
+  }
+  async readPickupTimes(kind = 'pickup') {
+    return (await this.readPickupSlots(kind))
+      .filter((slot) => slot.enabled)
+      .map((slot) => slot.time);
+  }
+  async writePickupSlots(slots, kind = 'pickup') {
+    const metadataKey = appointmentKeys[kind];
+    await this.api.spreadsheets.batchUpdate({
+      spreadsheetId: this.config.spreadsheetId,
+      requestBody: {
+        requests: [
+          {
+            deleteDeveloperMetadata: {
+              dataFilter: { developerMetadataLookup: { metadataKey } },
+            },
+          },
+          {
+            createDeveloperMetadata: {
+              developerMetadata: {
+                metadataKey,
+                metadataValue:
+                  slots.map(({ time, enabled }) => (enabled ? time : `!${time}`)).join(',') ||
+                  'closed',
+                location: { spreadsheet: true },
+                visibility: 'DOCUMENT',
+              },
+            },
+          },
+        ],
+      },
+    });
+  }
+  async appendLoanRows(kind, rows, { email = '', pickup, returnTime } = {}) {
     const title = kind === 'loans' ? 'รายการยืมครุภัณฑ์' : 'รายการคืนครุภัณฑ์';
     const { data } = await this.api.spreadsheets.get({
       spreadsheetId: this.config.spreadsheetId,
       fields: 'sheets.properties',
     });
-    const sheetId = data.sheets.find((s) => s.properties.title === title)?.properties.sheetId;
+    const sheet = data.sheets.find((s) => s.properties.title === title)?.properties;
+    const sheetId = sheet?.sheetId;
     if (sheetId === undefined) throw new Error('ไม่พบชีต ' + title);
     const statusUpdates = [];
-    const grid = (await this.readLoanSheets()).loans;
+    const grids = await this.readLoanSheets();
+    const grid = grids.loans;
     const mapping = loanColumnMapping(grid[0]);
+    const originalHeaders = grids[kind][0];
+    const headers = [...originalHeaders];
+    const appointmentColumns = pickup
+      ? [
+          ['วันที่นัดรับ', pickup.date],
+          ['เวลานัดรับ', pickup.time],
+        ]
+      : returnTime
+        ? [[RETURN_TIME_HEADER, returnTime]]
+        : [];
+    for (const [name] of appointmentColumns) if (!headers.includes(name)) headers.push(name);
+    if (headers.length > originalHeaders.length) {
+      const remaining = headers.length - sheet.gridProperties.columnCount;
+      if (remaining > 0)
+        statusUpdates.push({
+          appendDimension: { sheetId, dimension: 'COLUMNS', length: remaining },
+        });
+      statusUpdates.push({
+        updateCells: {
+          start: { sheetId, rowIndex: 0, columnIndex: originalHeaders.length },
+          rows: [
+            {
+              values: headers.slice(originalHeaders.length).map((name) => ({
+                userEnteredValue: { stringValue: name },
+              })),
+            },
+          ],
+          fields: 'userEnteredValue',
+        },
+      });
+    }
     if (kind === 'loans') {
       rows = rows.map((row) => {
-        const values = Array(grid[0].length).fill('');
+        const values = Array(headers.length).fill('');
         mapping.indices.forEach((column, index) => {
           values[column] = row[index] ?? '';
         });
         if (mapping.emailIndex >= 0) values[mapping.emailIndex] = email;
+        for (const [name, value] of appointmentColumns) values[headers.indexOf(name)] = value;
         return values;
       });
     }
     if (kind === 'returns') {
+      if (returnTime) {
+        const column = headers.indexOf(RETURN_TIME_HEADER);
+        rows = rows.map((row) => {
+          const values = Array.from({ length: headers.length }, (_, index) => row[index] ?? '');
+          values[column] = returnTime;
+          return values;
+        });
+      }
       const loanSheet = data.sheets.find((s) => s.properties.title === 'รายการยืมครุภัณฑ์')
         ?.properties.sheetId;
       for (const row of rows.filter(

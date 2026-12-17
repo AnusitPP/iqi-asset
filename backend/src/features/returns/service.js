@@ -7,7 +7,10 @@ import { formatBangkokTimestamp as currentBangkokTimestamp } from '../../../../s
 import { throwHttpError } from '../../core/errors/errors.js';
 import { validateIsoDate } from '../../core/validation/values.js';
 import { fingerprintJson as fingerprintRequest } from '../../core/security/fingerprint.js';
-import { RETURN_TYPES } from '../../../../shared/features/lending/formConstants.js';
+import {
+  PICKUP_TIME_PATTERN,
+  RETURN_TYPES,
+} from '../../../../shared/features/lending/formConstants.js';
 export class ReturnRequestService {
   constructor(ledger) {
     this.ledger = ledger;
@@ -18,6 +21,11 @@ export class ReturnRequestService {
         ...this.ledger.validateRequestBody(body, RETURN_TYPES),
         date: validateIsoDate(body.date),
       };
+      if (body.returnTime !== undefined) {
+        if (typeof body.returnTime !== 'string' || !PICKUP_TIME_PATTERN.test(body.returnTime))
+          throwHttpError(400, 'กรุณาเลือกเวลานัดคืนให้ถูกต้อง');
+        requestData.returnTime = body.returnTime;
+      }
       let loan;
       if (body.ownLoanIds) {
         const state = await this.ledger.readLedger();
@@ -53,30 +61,37 @@ export class ReturnRequestService {
           throwHttpError(409, 'รายการนี้ส่งคำขอคืนแล้ว ไม่สามารถคืนซ้ำได้');
         if (loan[14] !== 'กำลังยืม') throwHttpError(409, 'คืนได้เฉพาะรายการที่อยู่ในสถานะกำลังยืม');
       }
+      if (!requestData.returnTime) throwHttpError(400, 'กรุณาเลือกเวลานัดคืน');
+      if (!(await this.ledger.adapter.readPickupTimes('return')).includes(requestData.returnTime))
+        throwHttpError(409, 'เวลานัดคืนนี้ปิดแล้ว กรุณาเลือกเวลาใหม่');
       const id = createRequestNumber('R', ledgerState.returns);
-      await this.ledger.adapter.appendLoanRows('returns', [
+      await this.ledger.adapter.appendLoanRows(
+        'returns',
         [
-          id,
-          loan?.[0] || '',
-          loan?.[1] || '',
-          currentBangkokTimestamp(),
-          requestData.borrower,
-          requestData.team,
-          LENDING_REQUEST_TYPE.RETURN,
-          requestData.category,
-          requestData.identifier,
-          requestData.selected?.serial || '',
-          requestData.selected?.name || '',
-          requestData.date,
-          requestData.notes,
-          '',
-          LENDING_STATUS.RETURN_PENDING,
-          '',
-          '',
-          requestData.requestId,
-          hash,
+          [
+            id,
+            loan?.[0] || '',
+            loan?.[1] || '',
+            currentBangkokTimestamp(),
+            requestData.borrower,
+            requestData.team,
+            LENDING_REQUEST_TYPE.RETURN,
+            requestData.category,
+            requestData.identifier,
+            requestData.selected?.serial || '',
+            requestData.selected?.name || '',
+            requestData.date,
+            requestData.notes,
+            '',
+            LENDING_STATUS.RETURN_PENDING,
+            '',
+            '',
+            requestData.requestId,
+            hash,
+          ],
         ],
-      ]);
+        { returnTime: requestData.returnTime },
+      );
       if (
         !(await this.ledger.readLedger()).returns.some(
           (sourceRecord) => sourceRecord[17] === requestData.requestId && sourceRecord[18] === hash,

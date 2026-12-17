@@ -21,6 +21,8 @@ export const LOAN_HEADERS = [
   'รหัสคำขอ',
   'ลายนิ้วมือคำขอ',
 ];
+export const RETURN_TIME_HEADER = 'เวลานัดคืน';
+
 export const RETURN_HEADERS = [
   'เลขรายการคืน',
   'เลขรายการยืม',

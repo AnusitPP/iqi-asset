@@ -13,7 +13,10 @@ import {
   validateIsoDate,
 } from '../../core/validation/values.js';
 import { fingerprintJson as fingerprintRequest } from '../../core/security/fingerprint.js';
-import { LOAN_TYPES } from '../../../../shared/features/lending/formConstants.js';
+import {
+  LOAN_TYPES,
+  PICKUP_TIME_PATTERN,
+} from '../../../../shared/features/lending/formConstants.js';
 export class LoanRequestService {
   constructor(ledger) {
     this.ledger = ledger;
@@ -35,6 +38,13 @@ export class LoanRequestService {
         requestData.serviceMode = true;
       }
       if (requestData.due < requestData.start) throwHttpError(400, 'กำหนดคืนต้องไม่ก่อนวันที่ยืม');
+      if (body.pickupTime !== undefined && body.pickupTime !== '') {
+        if (typeof body.pickupTime !== 'string' || !PICKUP_TIME_PATTERN.test(body.pickupTime))
+          throwHttpError(400, 'กรุณาเลือกเวลานัดรับจากรายการ');
+        requestData.pickupTime = body.pickupTime;
+      }
+      if (body.pickupDate !== undefined && body.pickupDate !== '')
+        requestData.pickupDate = validateIsoDate(body.pickupDate);
       const today = bangkokIsoDate();
       if (requestData.start < today) throwHttpError(400, 'วันที่ยืมต้องไม่ย้อนหลัง');
       if ((Date.parse(requestData.due) - Date.parse(requestData.start)) / 86400000 > 7)
@@ -50,6 +60,12 @@ export class LoanRequestService {
           throwHttpError(409, 'รหัสคำขอถูกใช้กับข้อมูลอื่นแล้ว');
         return { id: existing[0][0], unchanged: true };
       }
+      if (!requestData.pickupTime) throwHttpError(400, 'กรุณาเลือกเวลานัดรับ');
+      const pickupDate = requestData.pickupDate || requestData.start;
+      if (pickupDate < today || pickupDate > requestData.due)
+        throwHttpError(400, 'กรุณาเลือกวันที่นัดรับตั้งแต่วันนี้ถึงวันกำหนดคืน');
+      if (!(await this.ledger.adapter.readPickupTimes()).includes(requestData.pickupTime))
+        throwHttpError(409, 'เวลานัดรับนี้ปิดแล้ว กรุณาเลือกเวลาใหม่');
       if (
         requestData.selected &&
         !(await this.ledger.readAvailableAssets()).records.some(
@@ -93,7 +109,10 @@ export class LoanRequestService {
             hash,
           ],
         ],
-        { email },
+        {
+          email,
+          pickup: { date: pickupDate, time: requestData.pickupTime },
+        },
       );
       if (
         !(await this.ledger.readLedger()).loans.some(

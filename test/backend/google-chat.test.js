@@ -54,6 +54,7 @@ test('loan and return status changes never send Chat notifications', async () =>
   registerLoansRoutes(
     {
       get() {},
+      put() {},
       post() {},
       patch(_path, fn) {
         handler = fn;
@@ -330,6 +331,7 @@ for (const [kind, register, service] of [
     register(
       {
         get() {},
+        put() {},
         patch() {},
         post(_path, fn) {
           handler = fn;

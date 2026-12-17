@@ -54,6 +54,7 @@ export const myRequestsSchema = z.object({
       adminComment: z.string().optional().default(''),
       pickupDate: z.string().optional().default(''),
       pickupTime: z.string().optional().default(''),
+      returnTime: z.string().optional(),
       team: z.string().optional().default(''),
       borrower: z.string().optional().default(''),
       borrowerNickname: z.string().optional().default(''),
