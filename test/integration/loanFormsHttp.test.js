@@ -15,6 +15,7 @@ test('Google authenticated forms save borrower identity and allow returns only a
   };
   const grids = { loans: [LOAN_HEADERS], returns: [RETURN_HEADERS] };
   const adapter = {
+    readPickupTimes: async () => ['09:30'],
     readLoanSheets: async () => structuredClone(grids),
     readReadyToBorrow: async () => [
       ['เลขครุภัณฑ์', 'S/N', 'ชื่ออุปกรณ์'],
@@ -40,6 +41,7 @@ test('Google authenticated forms save borrower identity and allow returns only a
     identifier: 'A1',
     selectedAsset: { asset: 'A1', serial: 'S1' },
     purpose: 'Meeting',
+    pickupTime: '09:30',
     start: '2026-11-05',
     due: '2026-11-06',
     notes: '',
@@ -48,12 +50,20 @@ test('Google authenticated forms save borrower identity and allow returns only a
     fetch(base + path, { method: 'POST', headers, body: JSON.stringify(body) });
   assert.equal((await post('/api/loans', body)).status, 200);
   assert.equal(grids.loans[1][3], 'Fixture Owner');
-  const returning = { ...body, requestId: 'return-http-001', date: '2026-11-06' };
+  const returning = {
+    ...body,
+    requestId: 'return-http-001',
+    date: '2026-11-06',
+    returnTime: '09:30',
+  };
   assert.equal((await post('/api/returns', returning)).status, 409);
   grids.loans[1][14] = 'กำลังยืม';
   assert.equal((await post('/api/returns', returning)).status, 200);
   assert.equal(grids.returns[1][1], grids.loans[1][0]);
   assert.equal(grids.returns[1][4], 'Fixture Owner');
   assert.equal(grids.returns[1][14], 'รอดำเนินการ');
-  assert.deepEqual(notifications, [['ยืม', grids.loans[1][0]], ['คืน', grids.returns[1][0]]]);
+  assert.deepEqual(notifications, [
+    ['ยืม', grids.loans[1][0]],
+    ['คืน', grids.returns[1][0]],
+  ]);
 });

@@ -1,3 +1,6 @@
+export const PICKUP_TIMES = ['09:30', '10:30', '11:00', '13:30', '14:30', '15:00', '16:00'];
+export const PICKUP_TIME_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+
 export const FORM_TEAMS = [
   'คณะผู้บริหาร',
   'GA',

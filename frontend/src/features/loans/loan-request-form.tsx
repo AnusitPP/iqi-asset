@@ -1,6 +1,7 @@
 'use client';
 import { bangkokIsoDate } from '@shared/core/extensions/dates.js';
 import { Button, Group, SimpleGrid, Stack, Textarea } from '@mantine/core';
+import { LendingTimeSlots } from '@/features/lending/lending-time-slots';
 import { DatePickerInput } from '@mantine/dates';
 import { Controller } from 'react-hook-form';
 import { CalendarDays } from 'lucide-react';
@@ -26,6 +27,7 @@ export function LoanRequestForm() {
   });
   const { form, busy } = request;
   const start = form.watch('start');
+  const dueDate = form.watch('due');
   const today = bangkokIsoDate();
   const earliestReturn = start && start > today ? start : today;
   const latestReturn = dayjs(earliestReturn).add(7, 'day').format('YYYY-MM-DD');
@@ -107,6 +109,7 @@ export function LoanRequestForm() {
                       form.setValue('due', '', { shouldDirty: true, shouldValidate: true });
                     else if (due) void form.trigger('due');
                   }
+                  if (form.getValues('pickupDate')) void form.trigger('pickupDate');
                 }}
                 onBlur={field.onBlur}
                 ref={field.ref}
@@ -122,6 +125,32 @@ export function LoanRequestForm() {
           />
         ))}
       </SimpleGrid>
+      <Controller
+        name="pickupDate"
+        control={form.control}
+        render={({ field, fieldState }) => (
+          <DatePickerInput
+            label="วันที่นัดรับ"
+            description="เลือกได้ตั้งแต่วันนี้ถึงวันกำหนดคืน"
+            placeholder="เลือกวันที่นัดรับ"
+            minDate={today}
+            maxDate={dueDate || undefined}
+            locale="th"
+            valueFormat="DD MMMM YYYY"
+            value={field.value || start || null}
+            onChange={(value) => field.onChange(value ? dayjs(value).format('YYYY-MM-DD') : '')}
+            onBlur={field.onBlur}
+            ref={field.ref}
+            error={fieldState.error?.message}
+            disabled={busy || !dueDate || dueDate < today}
+            leftSection={<CalendarDays size={16} aria-hidden="true" />}
+            popoverProps={{ withinPortal: true, zIndex: 400 }}
+            previousLabel="เดือนก่อนหน้า"
+            nextLabel="เดือนถัดไป"
+          />
+        )}
+      />
+      <LendingTimeSlots form={form} name="pickupTime" busy={busy} />
     </LendingRequestForm>
   );
 }

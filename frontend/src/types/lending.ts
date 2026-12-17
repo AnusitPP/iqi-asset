@@ -1,6 +1,6 @@
 import { bangkokIsoDate } from '@shared/core/extensions/dates.js';
 import { z } from 'zod';
-import { FORM_TEAMS } from '@shared/features/lending/formConstants.js';
+import { FORM_TEAMS, PICKUP_TIME_PATTERN } from '@shared/features/lending/formConstants.js';
 import { isIsoCalendarDate } from '@shared/core/extensions/dates.js';
 
 export const catalogRecordSchema = z.object({
@@ -47,8 +47,12 @@ export const loanFormSchema = z
     purpose: requiredText(500),
     start: calendarDate,
     due: calendarDate,
+    pickupDate: z.string().optional(),
+    pickupTime: z.string().optional(),
   })
   .superRefine((values, context) => {
+    if (!values.pickupTime)
+      context.addIssue({ code: 'custom', path: ['pickupTime'], message: 'กรุณาเลือกเวลานัดรับ' });
     if (values.serviceMode && !/^[^\s<>@,;]+@[^\s<>@,;]+\.[^\s<>@,;]+$/.test(values.email || ''))
       context.addIssue({
         code: 'custom',
@@ -56,6 +60,17 @@ export const loanFormSchema = z
         message: 'กรุณาระบุอีเมลผู้ยืมให้ถูกต้อง',
       });
     const today = bangkokIsoDate();
+    if (
+      values.pickupDate &&
+      (!isIsoCalendarDate(values.pickupDate) ||
+        values.pickupDate < today ||
+        (isIsoCalendarDate(values.due) && values.pickupDate > values.due))
+    )
+      context.addIssue({
+        code: 'custom',
+        path: ['pickupDate'],
+        message: 'กรุณาเลือกวันที่นัดรับตั้งแต่วันนี้ถึงวันกำหนดคืน',
+      });
     if (isIsoCalendarDate(values.start) && values.start < today)
       context.addIssue({ code: 'custom', path: ['start'], message: 'วันที่ยืมต้องไม่ย้อนหลัง' });
     if (
@@ -79,7 +94,11 @@ export const loanFormSchema = z
         message: 'กำหนดคืนต้องไม่ก่อนวันที่ยืม',
       });
   });
-export const returnFormSchema = z.object({ ...commonFields, date: calendarDate });
+export const returnFormSchema = z.object({
+  ...commonFields,
+  date: calendarDate,
+  returnTime: z.string().regex(PICKUP_TIME_PATTERN, 'กรุณาเลือกเวลานัดคืน'),
+});
 export type LoanFormValues = z.infer<typeof loanFormSchema>;
 export type ReturnFormValues = z.infer<typeof returnFormSchema>;
 export type LendingSelection = {
@@ -99,7 +118,10 @@ export const lendingFormSchema = z
     purpose: z.string(),
     start: z.string(),
     due: z.string(),
+    pickupDate: z.string().optional(),
+    pickupTime: z.string().optional(),
     date: z.string(),
+    returnTime: z.string(),
   })
   .superRefine((values, context) => {
     const result =

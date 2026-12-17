@@ -7,6 +7,7 @@ import { borrowerNickname } from './staff-nicknames.js';
 import { readyToBorrowData } from '../../../../shared/features/catalog/parser.js';
 import { bangkokIsoDate, isIsoCalendarDate } from '../../../../shared/core/extensions/dates.js';
 import { sendLoanConfirmation, sendLoanStatusNotification } from '../mail/loan-confirmation.js';
+import { PICKUP_TIME_PATTERN } from '../../../../shared/features/lending/formConstants.js';
 export function registerLoansRoutes(
   app,
   {
@@ -18,6 +19,54 @@ export function registerLoansRoutes(
     readStaffNicknames = async () => new Map(),
   },
 ) {
+  for (const [kind, path] of [
+    ['pickup', '/api/loan-pickup-times'],
+    ['return', '/api/return-times'],
+  ]) {
+    app.get(path, async (req, res, next) => {
+      try {
+        res.set('Cache-Control', 'private, no-store');
+        if (hasPermission(req.user, 'USER_MANAGE')) {
+          const slots = await lendingLedger.adapter.readPickupSlots(kind);
+          return res.json({
+            times: slots.filter((slot) => slot.enabled).map((slot) => slot.time),
+            slots,
+          });
+        }
+        return res.json({ times: await lendingLedger.adapter.readPickupTimes(kind) });
+      } catch (error) {
+        next(error);
+      }
+    });
+    app.put(path, async (req, res, next) => {
+      try {
+        if (!hasPermission(req.user, 'USER_MANAGE'))
+          return res.status(403).json({ error: 'คุณไม่มีสิทธิ์ตั้งค่าเวลานัดหมาย' });
+        const { slots } = req.body || {};
+        if (
+          !Array.isArray(slots) ||
+          slots.some(
+            (slot) =>
+              typeof slot?.time !== 'string' ||
+              !PICKUP_TIME_PATTERN.test(slot.time) ||
+              typeof slot.enabled !== 'boolean',
+          ) ||
+          new Set(slots.map((slot) => slot.time)).size !== slots.length
+        )
+          return res.status(400).json({ error: 'ช่วงเวลานัดหมายไม่ถูกต้อง' });
+        const saved = slots
+          .map(({ time, enabled }) => ({ time, enabled }))
+          .sort((a, b) => a.time.localeCompare(b.time));
+        await lendingLedger.adapter.writePickupSlots(saved, kind);
+        res.json({
+          times: saved.filter((slot) => slot.enabled).map((slot) => slot.time),
+          slots: saved,
+        });
+      } catch (error) {
+        next(error);
+      }
+    });
+  }
   app.get('/api/ready-to-borrow', async (req, res, next) => {
     try {
       res.json(await lendingLedger.readAvailableAssets());
@@ -102,6 +151,7 @@ export function registerLoansRoutes(
           purpose: '',
           notes: row[12] || '',
           adminComment: row[19] || '',
+          returnTime: row[20] || '',
           team: row[5] || '',
           borrower: row[4] || '',
           borrowerNickname: nicknameFor(row[4]),

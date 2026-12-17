@@ -176,6 +176,7 @@ export function RequestList({
                       <Text size="xs">
                         {entry.kind === 'ยืม' ? 'วันที่ยืม' : 'วันที่คืน'}:{' '}
                         {displayDate(entry.date)}
+                        {entry.returnTime && ` เวลา ${entry.returnTime} น.`}
                       </Text>
                       {entry.due && <Text size="xs">กำหนดคืน: {displayDate(entry.due)}</Text>}
                       {countdown(entry) && (

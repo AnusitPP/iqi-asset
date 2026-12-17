@@ -47,6 +47,7 @@ test('three roles enforce page-related API access while staff can borrow, return
     initialize: async () => {},
     readReadyToBorrow: async () => structuredClone(catalog),
     readLoanSheets: async () => structuredClone(ledger),
+    readPickupTimes: async () => ['09:30'],
     appendLoanRows: async (kind, rows) => ledger[kind].push(...structuredClone(rows)),
     updateLoanStatus: async (id, status, responsible) => {
       const row = ledger.loans.find((row) => row[0] === id);
@@ -127,8 +128,11 @@ test('three roles enforce page-related API access while staff can borrow, return
     notes: '',
   };
   for (const [path, values] of [
-    ['/api/loans', { purpose: 'fixture', start: '2026-11-02', due: '2026-11-09' }],
-    ['/api/returns', { date: '2026-11-03' }],
+    [
+      '/api/loans',
+      { purpose: 'fixture', start: '2026-11-02', due: '2026-11-09', pickupTime: '09:30' },
+    ],
+    ['/api/returns', { date: '2026-11-03', returnTime: '09:30' }],
   ]) {
     if (path === '/api/returns') {
       const pendingReturn = await fetch(base + path, {

@@ -6,7 +6,7 @@ import { FORM_TEAMS } from '../../../../shared/features/lending/formConstants.js
 import { catalogCategory } from '../../../../shared/features/catalog/search.js';
 import { readyToBorrowData } from '../../../../shared/features/catalog/parser.js';
 import { LOAN_HEADERS, normalizeLoanGrid, loanColumnMapping } from './schema.js';
-import { RETURN_HEADERS } from './schema.js';
+import { RETURN_HEADERS, RETURN_TIME_HEADER } from './schema.js';
 function parseLedgerRows(values, headers) {
   if (JSON.stringify(values[0]) !== JSON.stringify(headers))
     throwHttpError(422, 'หัวคอลัมน์ชีตยืม–คืนไม่ตรง กรุณาตรวจสอบ');
@@ -38,12 +38,15 @@ export class LendingLedger {
     const loans = parseLedgerRows(normalizeLoanGrid(sheetData.loans), LOAN_HEADERS),
       returns = parseLedgerRows(
         [
-          sheetData.returns[0]?.filter((header) => header !== 'comment'),
+          sheetData.returns[0]?.filter(
+            (header) => header !== 'comment' && header !== RETURN_TIME_HEADER,
+          ),
           ...sheetData.returns
             .slice(1)
             .map((row) => [
-              ...row.slice(0, 19),
+              ...RETURN_HEADERS.map((_, index) => row[index] ?? ''),
               row[sheetData.returns[0].indexOf('comment')] ?? '',
+              row[sheetData.returns[0].indexOf(RETURN_TIME_HEADER)] ?? '',
             ]),
         ],
         RETURN_HEADERS,

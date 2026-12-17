@@ -112,7 +112,7 @@ test('approval and my-request responses enrich loans and returns using the displ
   const loan = ['loan', 'item', '', 'Full Name'];
   const returned = ['return', 'loan', 'item', '', 'Full Name'];
   registerLoansRoutes(
-    { get: (path, handler) => routes.set(path, handler), post() {}, patch() {} },
+    { get: (path, handler) => routes.set(path, handler), put() {}, post() {}, patch() {} },
     {
       lendingLedger: {
         readLedger: async () => ({

@@ -12,6 +12,7 @@ import { createApp } from '../../backend/src/http/app.js';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const ledger = { loans: [LOAN_HEADERS], returns: [RETURN_HEADERS] };
 const adapter = {
+  readPickupTimes: async () => ['09:30'],
   readReadyToBorrow: async () => [
     ['เลขครุภัณฑ์', 'S/N', 'ชื่ออุปกรณ์'],
     ['FIXTURE-MOUSE', 'SN-001', 'Mouse'],
@@ -164,6 +165,7 @@ try {
     ...selection,
     requestId: randomUUID(),
     purpose: 'ทดสอบเท่านั้น',
+    pickupTime: '09:30',
     start: today,
     due,
   };
@@ -201,7 +203,7 @@ try {
   const returned = await fetch(base + '/api/returns', {
     method: 'POST',
     headers: authenticated,
-    body: JSON.stringify({ ...selection, requestId: randomUUID(), date: today }),
+    body: JSON.stringify({ ...selection, requestId: randomUUID(), date: today, returnTime: '09:30' }),
   });
   assert.equal(returned.status, 200);
   assert.match((await returned.json()).id, /^STeP-IQI-R\d{8}-\d{6}-[A-Z0-9]{5}$/);
