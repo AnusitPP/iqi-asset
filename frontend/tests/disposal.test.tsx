@@ -174,7 +174,10 @@ it('lets the user choose where to put recognized text and stops on OpenRouter qu
   await screen.findByRole('table', { name: 'ตารางรายการครุภัณฑ์' });
   await user.click(screen.getByRole('button', { name: 'เพิ่มรายการเสนอจำหน่าย' }));
   const dialog = screen.getByRole('dialog');
+  expect(within(dialog).getByRole('button', { name: 'ถ่ายหรือเลือกรูป' })).toBeTruthy();
   const gallery = dialog.querySelector<HTMLInputElement>('input[type=file]')!;
+  expect(gallery.hasAttribute('capture')).toBe(false);
+  expect(gallery.multiple).toBe(true);
   await user.upload(
     gallery,
     [1, 2, 3].map(
@@ -204,33 +207,4 @@ it('lets the user choose where to put recognized text and stops on OpenRouter qu
   await screen.findByText('OpenRouter ใช้งานไม่ได้ในขณะนี้');
   expect(readButton).toHaveProperty('disabled', true);
   expect(field).toHaveProperty('value', 'IQI-CAM-6008023A');
-});
-
-it('requests camera access from the icon and offers native capture when denied', async () => {
-  rows = [];
-  const getUserMedia = vi.fn().mockRejectedValue(new DOMException('Blocked', 'NotAllowedError'));
-  const descriptor = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
-  Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } });
-  try {
-    const user = userEvent.setup();
-    render(
-      <MantineProvider env="test">
-        <QueryClientProvider client={new QueryClient()}>
-          <Disposal />
-        </QueryClientProvider>
-      </MantineProvider>,
-    );
-    await screen.findByRole('table', { name: 'ตารางรายการครุภัณฑ์' });
-    await user.click(screen.getByRole('button', { name: 'เพิ่มรายการเสนอจำหน่าย' }));
-    expect(getUserMedia).not.toHaveBeenCalled();
-    await user.click(screen.getByRole('button', { name: 'เปิดกล้อง' }));
-    await screen.findByText(/เว็บไซต์ยังไม่ได้รับสิทธิ์ใช้กล้อง/);
-    expect(getUserMedia).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('button', { name: 'ถ่ายด้วยกล้องของเครื่อง' })).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'กลับไปที่ฟอร์ม' }));
-    expect(screen.getByRole('button', { name: 'เปิดกล้อง' })).toBeTruthy();
-  } finally {
-    if (descriptor) Object.defineProperty(navigator, 'mediaDevices', descriptor);
-    else Reflect.deleteProperty(navigator, 'mediaDevices');
-  }
 });

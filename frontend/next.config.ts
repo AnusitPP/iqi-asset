@@ -13,7 +13,6 @@ const nextConfig: NextConfig = {
   experimental: { proxyClientMaxBodySize: '26mb', agentUpgrade: 'security' },
   async headers() {
     return [
-      { source: '/sheets', headers: [{ key: 'Permissions-Policy', value: 'camera=(self)' }] },
       {
         source: '/:path*',
         headers: [
