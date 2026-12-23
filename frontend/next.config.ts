@@ -41,9 +41,15 @@ const nextConfig: NextConfig = {
     ];
   },
   async rewrites() {
-    return backend
-      ? [{ source: '/api/:path*', destination: `${new URL(backend).origin}/api/:path*` }]
-      : [];
+    return [
+      ...(backend
+        ? [{ source: '/api/:path*', destination: `${new URL(backend).origin}/api/:path*` }]
+        : []),
+      {
+        source: '/ocr/runtime/:file(ort-wasm-simd-threaded\\.jsep\\.(?:mjs|wasm))',
+        destination: 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.24.3/dist/:file',
+      },
+    ];
   },
 };
 export default nextConfig;
