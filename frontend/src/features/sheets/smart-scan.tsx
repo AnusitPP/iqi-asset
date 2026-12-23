@@ -25,7 +25,45 @@ function originalBox(box: Bbox, width: number, height: number, angle: number): B
     y1: Math.min(height, Math.max(...points.map((p) => p.y))),
   };
 }
-async function detect(blob: Blob) {
+type OcrEngine = 'tesseract' | 'paddle';
+const paddleEnabled = process.env.NEXT_PUBLIC_IQI_PADDLE_COMPARE === '1';
+let paddle:
+  | Promise<Awaited<ReturnType<typeof import('@paddleocr/paddleocr-js').PaddleOCR.create>>>
+  | undefined;
+
+async function paddleHits(blob: Blob): Promise<Hit[]> {
+  paddle ??= import('@paddleocr/paddleocr-js')
+    .then(({ PaddleOCR }) =>
+      PaddleOCR.create({
+        textDetectionModelName: 'PP-OCRv5_mobile_det',
+        textDetectionModelAsset: { url: '/ocr/PP-OCRv5_mobile_det.tar' },
+        textRecognitionModelName: 'th_PP-OCRv5_mobile_rec',
+        textRecognitionModelAsset: {
+          url: '/ocr/th_PP-OCRv5_mobile_rec.tar',
+        },
+        worker: true,
+        ortOptions: { backend: 'wasm', numThreads: 1 },
+      }),
+    )
+    .catch((error) => {
+      paddle = undefined;
+      throw error;
+    });
+  const [result] = await (await paddle).predict(blob, { textDetLimitSideLen: 1280 });
+  return (result?.items ?? []).flatMap(({ poly, text }) => {
+    if (!text.trim() || !poly.length) return [];
+    const x = poly.map((point) => point[0]);
+    const y = poly.map((point) => point[1]);
+    return [
+      {
+        text: text.trim(),
+        box: { x0: Math.min(...x), x1: Math.max(...x), y0: Math.min(...y), y1: Math.max(...y) },
+      },
+    ];
+  });
+}
+
+async function detect(blob: Blob, engine: OcrEngine) {
   const hits: Hit[] = [];
   const errors: string[] = [];
   try {
@@ -52,6 +90,10 @@ async function detect(blob: Blob) {
     errors.push('Barcode/QR');
   }
   try {
+    if (engine === 'paddle') {
+      hits.push(...(await paddleHits(blob)));
+      return { hits, errors };
+    }
     const { createWorker, PSM } = await import('tesseract.js');
     const worker = await new Promise<import('tesseract.js').Worker>((resolve, reject) => {
       createWorker(['tha', 'eng'], undefined, { errorHandler: reject }).then(resolve, reject);
@@ -111,7 +153,7 @@ async function detect(blob: Blob) {
       await worker.terminate();
     }
   } catch {
-    errors.push('OCR');
+    errors.push(engine === 'paddle' ? 'PaddleOCR' : 'Tesseract');
   }
   return { hits, errors };
 }
@@ -132,10 +174,53 @@ export function SmartScan({
   const [target, setTarget] = useState<keyof typeof targets>('number');
   const [message, setMessage] = useState('');
   const [results, setResults] = useState<
-    Record<number, { hits: Hit[]; width: number; height: number }>
+    Record<number, { hits: Hit[]; width: number; height: number; source: Blob; engine: OcrEngine }>
   >({});
+  const [engine, setEngine] = useState<OcrEngine>('tesseract');
   const [index, setIndex] = useState(0);
   const result = results[index];
+  async function recognize(
+    i: number,
+    source: Blob,
+    width: number,
+    height: number,
+    mode: OcrEngine,
+  ) {
+    setResults((current) => ({
+      ...current,
+      [i]: { hits: [], width, height, source, engine: mode },
+    }));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const detection = await Promise.race([
+      detect(source, mode),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), 90000);
+      }),
+    ]).finally(() => clearTimeout(timer));
+    if (!detection) {
+      setMessage('สแกนหมดเวลา เก็บภาพไว้แล้ว ลองสลับตัวอ่านหรือกรอกเอง');
+      return;
+    }
+    const { hits, errors } = detection;
+    setResults((current) => ({ ...current, [i]: { hits, width, height, source, engine: mode } }));
+    setMessage(
+      errors.length
+        ? 'อ่านด้วย ' + errors.join(', ') + ' ไม่สำเร็จ ลองอีกครั้งหรือสลับตัวอ่าน'
+        : hits.length
+          ? ''
+          : 'ไม่พบข้อความ ลองสลับตัวอ่านหรือถ่ายใกล้ขึ้น',
+    );
+  }
+  async function compare() {
+    if (!result || busy) return;
+    setBusy(true);
+    setMessage('');
+    try {
+      await recognize(index, result.source, result.width, result.height, engine);
+    } finally {
+      setBusy(false);
+    }
+  }
   async function scan(file: File | null) {
     if (!file) return;
     setBusy(true);
@@ -155,23 +240,7 @@ export function SmartScan({
       });
       onPhotos([...photos, src]);
       setIndex(photos.length);
-      const detection = await Promise.race([
-        detect(scanImage),
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), 90000)),
-      ]);
-      if (!detection) {
-        setMessage('สแกนหมดเวลา เก็บภาพไว้แล้ว กรุณากรอกเอง');
-        return;
-      }
-      const { hits, errors } = detection;
-      setResults({ ...results, [photos.length]: { hits, width, height } });
-      setMessage(
-        errors.length
-          ? 'อ่าน ' + errors.join(', ') + ' ไม่สำเร็จ ลองตรวจอินเทอร์เน็ตหรือกรอกเอง'
-          : hits.length
-            ? ''
-            : 'ไม่พบข้อความ ลองถ่ายใกล้ขึ้นหรือกรอกเอง',
-      );
+      await recognize(photos.length, scanImage, width, height, engine);
     } catch {
       setMessage('เพิ่มภาพไม่สำเร็จ กรุณาตรวจสอบไฟล์ภาพ');
     } finally {
@@ -180,6 +249,28 @@ export function SmartScan({
   }
   return (
     <Stack gap="xs">
+      {paddleEnabled && (
+        <Group align="end" grow>
+          <NativeSelect
+            label="ตัวอ่านข้อความ"
+            disabled={busy}
+            value={engine}
+            data={[
+              { value: 'tesseract', label: 'Tesseract' },
+              { value: 'paddle', label: 'PaddleOCR PP-OCRv5' },
+            ]}
+            onChange={(e) => setEngine(e.currentTarget.value as OcrEngine)}
+          />
+          <Button variant="light" disabled={busy || !result} onClick={compare}>
+            อ่านรูปเดิมอีกครั้ง
+          </Button>
+        </Group>
+      )}
+      {paddleEnabled && result && (
+        <Text size="sm">
+          ผลจาก {result.engine === 'paddle' ? 'PaddleOCR PP-OCRv5' : 'Tesseract'}
+        </Text>
+      )}
       <Text size="sm" c="dimmed">
         ถ่ายป้ายให้เต็มภาพ ตั้งกล้องตรง และเลี่ยงแสงสะท้อน
       </Text>
