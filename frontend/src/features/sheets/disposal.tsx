@@ -15,7 +15,7 @@ import {
   FileButton,
 } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { get } from 'idb-keyval';
 import { Camera } from 'lucide-react';
 import { useMediaQuery } from '@mantine/hooks';
@@ -93,7 +93,13 @@ export function Disposal() {
   const [suggestions, setSuggestions] = useState<
     (Suggestion & { target: Suggestion['field']; applied?: boolean })[]
   >([]);
-  const [readingLimited, setReadingLimited] = useState(false);
+  const [retryAt, setRetryAt] = useState(0);
+  const [hasRead, setHasRead] = useState(false);
+  useEffect(() => {
+    if (!retryAt) return;
+    const timer = setTimeout(() => setRetryAt(0), Math.max(0, retryAt - Date.now()));
+    return () => clearTimeout(timer);
+  }, [retryAt]);
   const [error, setError] = useState('');
   const number = numberUnspecified ? '' : assetKey(draft?.number ?? '');
   const matches = number
@@ -112,6 +118,7 @@ export function Disposal() {
     setOriginal(local ? undefined : item);
     setNumberUnspecified(Boolean(item && !item.number.trim()));
     setSuggestions([]);
+    setHasRead(false);
     setExcludedPhotos([]);
     setReadNote('');
     setDraft(
@@ -191,6 +198,7 @@ export function Disposal() {
       for (const file of files)
         photos.push(await evidenceData(await preparePhotoForUpload(file, 350000)));
       setDraft((current) => current && { ...current, photos });
+      clearReadResults();
     } catch (error) {
       setError(getErrorMessage(error));
     } finally {
@@ -199,11 +207,16 @@ export function Disposal() {
       setBusy(false);
     }
   }
+  function clearReadResults() {
+    setSuggestions([]);
+    setReadNote('');
+  }
   async function readLabel() {
-    if (busy || !selectedPhotos.length || readingLimited) return;
+    if (busy || !selectedPhotos.length || retryAt > Date.now()) return;
     setSuggestions([]);
     setBusy(true);
     setReading(true);
+    setHasRead(true);
     setReadNote('');
     setError('');
     try {
@@ -232,8 +245,16 @@ export function Disposal() {
           : 'OpenRouter อ่านข้อมูลจากรูปนี้ไม่ชัด กรุณากรอกเอง',
       );
     } catch (error) {
-      if (error instanceof ApiError && [402, 429].includes(error.status)) setReadingLimited(true);
-      else setError(getErrorMessage(error));
+      if (error instanceof ApiError && [402, 429].includes(error.status)) {
+        const retry = error.retryAfter;
+        const now = Date.now();
+        const retryTime = retry
+          ? /^\d+$/.test(retry)
+            ? now + Number(retry) * 1000
+            : Date.parse(retry)
+          : NaN;
+        setRetryAt(Math.max(now + 1000, Number.isFinite(retryTime) ? retryTime : now + 15000));
+      } else setError(getErrorMessage(error));
     } finally {
       setReading(false);
       setBusy(false);
@@ -420,10 +441,11 @@ export function Disposal() {
                           {list.data?.canReadLabel && (
                             <Checkbox
                               label={'อ่านรูป ' + (index + 1)}
-                              disabled={busy || readingLimited}
+                              disabled={busy}
                               checked={!excludedPhotos.includes(index)}
                               onChange={(event) => {
                                 const checked = event.currentTarget.checked;
+                                clearReadResults();
                                 setExcludedPhotos((current) =>
                                   checked
                                     ? current.filter((i) => i !== index)
@@ -438,6 +460,7 @@ export function Disposal() {
                             variant="subtle"
                             disabled={busy}
                             onClick={() => {
+                              clearReadResults();
                               setDraft(
                                 (current) =>
                                   current && {
@@ -464,23 +487,25 @@ export function Disposal() {
                         fullWidth={mobile}
                         size={mobile ? 'md' : 'sm'}
                         variant="light"
-                        disabled={busy || readingLimited || !selectedPhotos.length}
+                        disabled={busy || retryAt > 0 || !selectedPhotos.length}
                         loading={reading}
                         onClick={() => void readLabel()}
                       >
-                        อ่านข้อความด้วย OpenRouter ({selectedPhotos.length} รูป)
+                        {hasRead ? 'อ่านรูปที่เลือกอีกครั้ง' : 'อ่านข้อความด้วย OpenRouter'} (
+                        {selectedPhotos.length} รูป)
                       </Button>
                       <Text size="sm" c="dimmed">
-                        เลือกเฉพาะรูปของครุภัณฑ์ชิ้นเดียว รูปที่เลือกจะส่งให้ Google
+                        เลือกเฉพาะรูปของครุภัณฑ์ชิ้นเดียว รูปที่เลือกจะส่งให้ OpenRouter
                         อ่านพร้อมกันในคำขอเดียว
                       </Text>
                     </>
                   )}
                 </Stack>
-                {readingLimited && (
+                {retryAt > 0 && (
                   <Alert color="orange" role="alert" title="OpenRouter ใช้งานไม่ได้ในขณะนี้">
-                    โควตาหรือขีดจำกัดการใช้งาน OpenRouter เต็มแล้ว กรุณากรอกข้อมูลเอง
-                    ระบบจะไม่เรียกซ้ำหรือเปลี่ยนเป็นแบบเสียเงิน
+                    ถึงขีดจำกัดของรุ่นฟรี กรุณากรอกเองหรือรอประมาณ{' '}
+                    {Math.max(1, Math.ceil((retryAt - Date.now()) / 1000))} วินาที
+                    จนกดอ่านอีกครั้งได้ ระบบจะไม่ส่งซ้ำเองหรือเปลี่ยนเป็นแบบเสียเงิน
                   </Alert>
                 )}
                 {suggestions.map((item, index) => (

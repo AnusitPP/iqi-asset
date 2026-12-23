@@ -43,7 +43,7 @@ vi.mock('../src/features/auth/auth-provider', () => ({
       ) => {
         if (path.endsWith('/read-label')) {
           scannedPhotoCounts.push(options?.body?.photos?.length ?? 0);
-          if (quotaLimited) throw new ApiError('', 429);
+          if (quotaLimited) throw new ApiError('', 429, '1');
           return {
             suggestions: [
               { field: 'number', text: 'IQI-CAM-6008023' },
@@ -161,7 +161,7 @@ it('saves manual disposal rows and exports through the shared A4 PDF', async () 
   expect(pdf.create).toHaveBeenCalledWith(expect.objectContaining({ format: 'a4' }));
 }, 12000);
 
-it('lets the user choose where to put recognized text and stops on OpenRouter quota errors', async () => {
+it('scans two photos, retries after replacing a photo, and waits on the free quota', async () => {
   rows = [];
   const user = userEvent.setup();
   render(
@@ -206,9 +206,25 @@ it('lets the user choose where to put recognized text and stops on OpenRouter qu
   await user.type(field, 'A');
   expect(field).toHaveProperty('value', 'IQI-CAM-6008023A');
   expect(rows).toHaveLength(0);
-  quotaLimited = true;
-  await user.click(readButton);
-  await screen.findByText('OpenRouter ใช้งานไม่ได้ในขณะนี้');
-  expect(readButton).toHaveProperty('disabled', true);
+  await user.click(screen.getByRole('button', { name: 'ลบรูป 1' }));
+  await user.upload(
+    camera,
+    new File(['replacement camera photo'], 'new-label.jpg', { type: 'image/jpeg' }),
+  );
+  await screen.findByAltText('รูปหลักฐาน 3');
+  expect(screen.queryByLabelText('ใส่ข้อความลงช่อง (Serial Number)')).toBeNull();
   expect(field).toHaveProperty('value', 'IQI-CAM-6008023A');
-});
+  const reread = screen.getByRole('button', { name: 'อ่านรูปที่เลือกอีกครั้ง (2 รูป)' });
+  quotaLimited = true;
+  await user.click(reread);
+  await screen.findByText('OpenRouter ใช้งานไม่ได้ในขณะนี้');
+  expect(reread).toHaveProperty('disabled', true);
+  expect(screen.getByRole('checkbox', { name: 'อ่านรูป 2' })).toHaveProperty('disabled', false);
+  expect(field).toHaveProperty('value', 'IQI-CAM-6008023A');
+  quotaLimited = false;
+  await waitFor(() => expect(reread).toHaveProperty('disabled', false), { timeout: 2000 });
+  expect(scannedPhotoCounts).toEqual([2, 2]);
+  await user.click(reread);
+  await screen.findByLabelText('ใส่ข้อความลงช่อง (Serial Number)');
+  expect(scannedPhotoCounts).toEqual([2, 2, 2]);
+}, 12000);
