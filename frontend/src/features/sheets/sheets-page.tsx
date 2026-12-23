@@ -65,15 +65,18 @@ export function SheetsPage() {
         <Group mb="md">
           <Button
             variant="default"
-            onClick={() => setPreview((value) => !value)}
-            aria-expanded={preview}
+            onClick={() => {
+              setPreview(disposal ? true : !preview);
+              setDisposal(false);
+            }}
+            aria-expanded={preview && !disposal}
           >
-            {preview ? 'ปิดพรีวิวตาราง' : 'พรีวิวตารางรายงาน'}
+            {preview && !disposal ? 'ปิดพรีวิวตาราง' : 'พรีวิวตารางรายงาน'}
           </Button>
           <Button variant="light" aria-expanded={disposal} onClick={() => setDisposal(!disposal)}>
             เสนอจำหน่าย
           </Button>
-          {canExport && (
+          {canExport && !disposal && (
             <Menu>
               <Menu.Target>
                 <Button loading={exporting}>Export รายงานครุภัณฑ์ ปี 70</Button>
@@ -91,7 +94,7 @@ export function SheetsPage() {
           )}
         </Group>
       )}
-      {canExport && (
+      {canExport && !disposal && (
         <Text size="sm" c="dimmed" mb="md">
           แนะนำ Excel เพื่อคงรูปแบบตาราง วันที่ และลิงก์รูปภาพ
         </Text>
@@ -119,7 +122,7 @@ export function SheetsPage() {
           <Text c="dimmed">ยังไม่มีลิงก์ไฟล์ที่ตั้งค่าไว้</Text>
         ) : null}
       </Paper>
-      {canView && preview && <ReportPreview />}
+      {canView && !disposal && preview && <ReportPreview />}
     </Box>
   );
 }

@@ -1,7 +1,6 @@
 import {
   Alert,
   Button,
-  Checkbox,
   Group,
   Modal,
   Paper,
@@ -22,15 +21,7 @@ import { useAuthSession } from '../auth/auth-provider';
 import { systemService } from '@/services/system.service';
 import { ReportPreview } from './report-preview';
 import { preparePhotoForUpload, validatePhotoUploadSelection } from '../photos/photo-utils';
-import {
-  assetKey,
-  fields,
-  labels,
-  exportDisposal,
-  reportHeaders,
-  reportRow,
-  type Entry,
-} from './disposal-report';
+import { assetKey, fields, labels, reportHeaders, reportRow, type Entry } from './disposal-report';
 
 function evidenceData(blob: Blob) {
   return new Promise<string>((resolve, reject) => {
@@ -74,7 +65,6 @@ export function Disposal() {
   const items = list.data ?? [];
   const [draft, setDraft] = useState<Entry>();
   const [original, setOriginal] = useState<Entry>();
-  const [selected, setSelected] = useState<string[]>([]);
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -88,9 +78,6 @@ export function Disposal() {
   const visible = items.filter((item) =>
     fields.some((k) => assetKey(item[k]).includes(assetKey(query))),
   );
-  const chosen = items
-    .filter((item) => selected.includes(item.number))
-    .sort((a, b) => a.number.localeCompare(b.number, 'th', { numeric: true }));
   function open(item?: Entry, local = false) {
     setError('');
     setOriginal(local ? undefined : item);
@@ -138,7 +125,6 @@ export function Disposal() {
         },
       });
       await list.refetch();
-      if (previous) setSelected(selected.filter((n) => n !== previous.number));
       if (again) open();
       else setDraft(undefined);
     } catch (error) {
@@ -170,17 +156,6 @@ export function Disposal() {
       setDraft({ ...draft, photos });
     } catch (error) {
       setError(getErrorMessage(error));
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function download() {
-    setBusy(true);
-    setError('');
-    try {
-      await exportDisposal(chosen, costs);
-    } catch {
-      setError('สร้างรายงานไม่สำเร็จ ลองลดจำนวนรายการแล้วลองอีกครั้ง');
     } finally {
       setBusy(false);
     }
@@ -218,14 +193,6 @@ export function Disposal() {
               เพิ่มรายการเสนอจำหน่าย
             </Button>
           )}
-          <Text>
-            เลือกสำหรับ Excel {chosen.length} จาก {items.length} รายการ
-          </Text>
-          {can('SHEETS_EXPORT') && (
-            <Button variant="light" disabled={!chosen.length || busy} onClick={download}>
-              Excel
-            </Button>
-          )}
         </Group>
         {can('SHEETS_ADD') &&
           legacy.data
@@ -247,20 +214,6 @@ export function Disposal() {
           value={query}
           onChange={(e) => setQuery(e.currentTarget.value)}
         />
-        <Group>
-          <Button
-            variant="subtle"
-            disabled={!visible.length}
-            onClick={() =>
-              setSelected([...new Set([...selected, ...visible.map((item) => item.number)])])
-            }
-          >
-            เลือกผลค้นหาทั้งหมด ({visible.length})
-          </Button>
-          <Button variant="subtle" onClick={() => setSelected([])}>
-            ล้างการเลือก
-          </Button>
-        </Group>
         {list.isSuccess && (
           <ReportPreview
             sourceRows={reportRows}
@@ -269,17 +222,6 @@ export function Disposal() {
               if (!item) return null;
               return (
                 <Stack gap={4} mt={4} align="flex-start">
-                  <Checkbox
-                    aria-label={'เลือก ' + item.number + ' · ' + item.name}
-                    checked={selected.includes(item.number)}
-                    onChange={(e) =>
-                      setSelected(
-                        e.currentTarget.checked
-                          ? [...selected, item.number]
-                          : selected.filter((number) => number !== item.number),
-                      )
-                    }
-                  />
                   <Group gap={4}>
                     {can('SHEETS_ADD') && (
                       <Button
