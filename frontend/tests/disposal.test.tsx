@@ -174,14 +174,18 @@ it('lets the user choose where to put recognized text and stops on OpenRouter qu
   await screen.findByRole('table', { name: 'ตารางรายการครุภัณฑ์' });
   await user.click(screen.getByRole('button', { name: 'เพิ่มรายการเสนอจำหน่าย' }));
   const dialog = screen.getByRole('dialog');
-  expect(within(dialog).getByRole('button', { name: 'ถ่ายหรือเลือกรูป' })).toBeTruthy();
-  const gallery = dialog.querySelector<HTMLInputElement>('input[type=file]')!;
+  expect(within(dialog).getByRole('button', { name: 'ถ่ายรูป' })).toBeTruthy();
+  expect(within(dialog).getByRole('button', { name: 'เลือกรูปจากเครื่อง' })).toBeTruthy();
+  const camera = dialog.querySelector<HTMLInputElement>('input[capture="environment"]')!;
+  const gallery = dialog.querySelector<HTMLInputElement>('input[multiple]')!;
+  expect(camera.multiple).toBe(false);
   expect(gallery.hasAttribute('capture')).toBe(false);
-  expect(gallery.multiple).toBe(true);
+  await user.upload(camera, new File(['captured photo'], 'camera.jpg', { type: 'image/jpeg' }));
+  await screen.findByAltText('รูปหลักฐาน 1');
   await user.upload(
     gallery,
-    [1, 2, 3].map(
-      (i) => new File(['fake jpeg ' + i], 'label-' + i + '.jpg', { type: 'image/jpeg' }),
+    [2, 3].map(
+      (i) => new File(['gallery jpeg ' + i], 'label-' + i + '.jpg', { type: 'image/jpeg' }),
     ),
   );
   await user.click(await screen.findByRole('checkbox', { name: 'อ่านรูป 3' }));

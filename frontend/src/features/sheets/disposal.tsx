@@ -1,4 +1,5 @@
 import {
+  ActionIcon,
   Alert,
   Autocomplete,
   NativeSelect,
@@ -85,6 +86,7 @@ export function Disposal() {
   const [reading, setReading] = useState(false);
   const [excludedPhotos, setExcludedPhotos] = useState<number[]>([]);
   const [numberUnspecified, setNumberUnspecified] = useState(false);
+  const resetCamera = useRef<() => void>(null);
   const resetGallery = useRef<() => void>(null);
   const selectedPhotos = draft?.photos.filter((_, index) => !excludedPhotos.includes(index)) ?? [];
   const [readNote, setReadNote] = useState('');
@@ -192,6 +194,7 @@ export function Disposal() {
     } catch (error) {
       setError(getErrorMessage(error));
     } finally {
+      resetCamera.current?.();
       resetGallery.current?.();
       setBusy(false);
     }
@@ -237,19 +240,39 @@ export function Disposal() {
     }
   }
   const photoPicker = (
-    <FileButton resetRef={resetGallery} accept="image/*" multiple onChange={addPhotos}>
-      {(props) => (
-        <Button
-          {...props}
-          size={mobile ? 'md' : 'sm'}
-          variant="light"
-          leftSection={<Camera size={18} aria-hidden="true" />}
-          disabled={busy || !draft || draft.photos.length >= 6}
-        >
-          ถ่ายหรือเลือกรูป
-        </Button>
-      )}
-    </FileButton>
+    <Group gap="xs">
+      <FileButton
+        resetRef={resetCamera}
+        accept="image/*"
+        capture="environment"
+        onChange={(file) => addPhotos(file ? [file] : [])}
+      >
+        {(props) => (
+          <ActionIcon
+            {...props}
+            size={44}
+            variant="light"
+            aria-label="ถ่ายรูป"
+            title="ถ่ายรูป"
+            disabled={busy || !draft || draft.photos.length >= 6}
+          >
+            <Camera size={20} aria-hidden="true" />
+          </ActionIcon>
+        )}
+      </FileButton>
+      <FileButton resetRef={resetGallery} accept="image/*" multiple onChange={addPhotos}>
+        {(props) => (
+          <Button
+            {...props}
+            size={mobile ? 'md' : 'sm'}
+            variant="default"
+            disabled={busy || !draft || draft.photos.length >= 6}
+          >
+            เลือกรูปจากเครื่อง
+          </Button>
+        )}
+      </FileButton>
+    </Group>
   );
   const warning = error && (
     <Alert color="red" role="alert">
@@ -384,7 +407,7 @@ export function Disposal() {
               <Stack gap="md" flex={1} mih={0} style={mobile ? { overflowY: 'auto' } : undefined}>
                 <Stack gap="xs">
                   <Text fw={600}>รูปหลักฐาน ({draft.photos.length}/6)</Text>
-                  {!mobile && <Group>{photoPicker}</Group>}
+                  {!mobile && photoPicker}
                   <SimpleGrid cols={{ base: 2, sm: 3 }} spacing="xs">
                     {draft.photos.map((photo, index) => (
                       <Paper key={index} p="xs" withBorder>
