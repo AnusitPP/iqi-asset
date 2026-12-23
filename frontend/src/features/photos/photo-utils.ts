@@ -30,7 +30,11 @@ export function validatePhotoUploadSelection(files: File[], remaining: number) {
       throw new Error('กรุณาเลือกไฟล์รูปภาพ');
   }
 }
-export async function preparePhotoForUpload(file: File, maxUploadBytes: number): Promise<Blob> {
+export async function preparePhotoForUpload(
+  file: File,
+  maxUploadBytes: number,
+  maxEdge = 1600,
+): Promise<Blob> {
   let bitmap: ImageBitmap;
   try {
     bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
@@ -45,7 +49,7 @@ export async function preparePhotoForUpload(file: File, maxUploadBytes: number):
     }
   }
   try {
-    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height)),
+    const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height)),
       canvas = document.createElement('canvas');
     let width = Math.max(1, Math.round(bitmap.width * scale));
     let height = Math.max(1, Math.round(bitmap.height * scale));

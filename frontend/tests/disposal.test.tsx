@@ -53,7 +53,6 @@ it('checks registry, saves, catches duplicates and exports only checked items', 
       location: '',
       date: '',
       inspector: '',
-      reason: '',
       damage: '',
     },
   ];
@@ -70,7 +69,6 @@ it('checks registry, saves, catches duplicates and exports only checked items', 
   await user.type(await screen.findByLabelText(/^เลขครุภัณฑ์/), '๐๐๑');
   await user.click(await screen.findByText('ใช้ข้อมูลทะเบียน'));
   await user.type(screen.getByLabelText(/^รายละเอียดการชำรุด/), 'จอแตก');
-  await user.type(screen.getByLabelText(/^เหตุผลที่เสนอจำหน่าย/), 'ซ่อมไม่ได้');
   await user.click(screen.getByText('บันทึกและเพิ่มถัดไป'));
   await waitFor(() => expect(rows).toHaveLength(2));
   await user.type(screen.getByLabelText(/^เลขครุภัณฑ์/), '001');
@@ -81,7 +79,6 @@ it('checks registry, saves, catches duplicates and exports only checked items', 
   await user.type(screen.getByLabelText(/^ชื่อครุภัณฑ์/), 'เครื่องพบนอกทะเบียน');
   await user.type(screen.getByLabelText(/^สถานที่จัดเก็บ/), 'ห้อง 2');
   await user.type(screen.getByLabelText(/^รายละเอียดการชำรุด/), 'เปิดไม่ติด');
-  await user.type(screen.getByLabelText(/^เหตุผลที่เสนอจำหน่าย/), 'ซ่อมไม่ได้');
   await user.click(screen.getByText('ยืนยันบันทึก'));
   await screen.findByRole('checkbox', { name: /NEW-003/ });
   await user.click(await screen.findByRole('checkbox', { name: /จอภาพ/ }));

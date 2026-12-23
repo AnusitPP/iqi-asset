@@ -8,7 +8,6 @@ export const labels = {
   location: 'สถานที่จัดเก็บ',
   condition: 'สภาพ',
   damage: 'รายละเอียดการชำรุด',
-  reason: 'เหตุผลที่เสนอจำหน่าย',
   date: 'วันที่ตรวจ',
   inspector: 'ผู้ตรวจสอบ',
 };

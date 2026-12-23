@@ -95,7 +95,6 @@ export function Disposal() {
         location: '',
         condition: 'ชำรุด',
         damage: '',
-        reason: '',
         date: bangkokIsoDate(),
         inspector: user?.name ?? '',
         photos: [],
@@ -363,7 +362,7 @@ export function Disposal() {
                     onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
                       setDraft({ ...draft, [k]: e.currentTarget.value }),
                   };
-                  return k === 'damage' || k === 'reason' ? (
+                  return k === 'damage' ? (
                     <Textarea key={k} {...props} maxLength={500} />
                   ) : (
                     <TextInput
@@ -389,7 +388,7 @@ export function Disposal() {
                       fields.some(
                         (k) =>
                           (!optional.includes(k) && !draft[k].trim()) ||
-                          draft[k].length > (['reason', 'damage'].includes(k) ? 500 : 150),
+                          draft[k].length > (k === 'damage' ? 500 : 150),
                       )
                     }
                     onClick={() =>

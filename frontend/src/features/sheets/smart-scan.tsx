@@ -88,7 +88,8 @@ export function SmartScan({
     try {
       validatePhotoUploadSelection([file], 6 - photos.length);
       const blob = await preparePhotoForUpload(file, 350000);
-      const bitmap = await createImageBitmap(blob);
+      const scanImage = await preparePhotoForUpload(file, 2_000_000, 2800);
+      const bitmap = await createImageBitmap(scanImage);
       const { width, height } = bitmap;
       bitmap.close();
       const src = await new Promise<string>((resolve, reject) => {
@@ -100,7 +101,7 @@ export function SmartScan({
       onPhotos([...photos, src]);
       setIndex(photos.length);
       const detection = await Promise.race([
-        detect(blob),
+        detect(scanImage),
         new Promise<null>((resolve) => setTimeout(() => resolve(null), 90000)),
       ]);
       if (!detection) {
@@ -124,6 +125,9 @@ export function SmartScan({
   }
   return (
     <Stack gap="xs">
+      <Text size="sm" c="dimmed">
+        ถ่ายป้ายให้เต็มภาพ ตั้งกล้องตรง และเลี่ยงแสงสะท้อน
+      </Text>
       <Group grow>
         <FileButton accept="image/*" capture="environment" onChange={scan}>
           {(props) => (
