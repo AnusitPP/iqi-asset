@@ -53,8 +53,11 @@ export function Disposal() {
   const list = useQuery({
     queryKey: ['disposal', user?.id],
     queryFn: async ({ signal }) =>
-      (await api.request(disposalPath, z.object({ entries: z.array(entrySchema) }), { signal }))
-        .entries,
+      api.request(
+        disposalPath,
+        z.object({ entries: z.array(entrySchema), canReadNumber: z.boolean().optional() }),
+        { signal },
+      ),
     enabled: !!user?.id,
   });
   const registry = useQuery({
@@ -62,11 +65,13 @@ export function Disposal() {
     queryFn: ({ signal }) => systemService.fetchAssetReport(api, signal),
   });
   const [headers = [], ...rows] = registry.data?.rows ?? [];
-  const items = list.data ?? [];
+  const items = list.data?.entries ?? [];
   const [draft, setDraft] = useState<Entry>();
   const [original, setOriginal] = useState<Entry>();
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
+  const [reading, setReading] = useState<number>();
+  const [readNote, setReadNote] = useState('');
   const [error, setError] = useState('');
   const number = assetKey(draft?.number ?? '');
   const matches = number
@@ -81,6 +86,7 @@ export function Disposal() {
   function open(item?: Entry, local = false) {
     setError('');
     setOriginal(local ? undefined : item);
+    setReadNote('');
     setDraft(
       item ?? {
         number: '',
@@ -157,6 +163,46 @@ export function Disposal() {
     } catch (error) {
       setError(getErrorMessage(error));
     } finally {
+      setBusy(false);
+    }
+  }
+  async function readNumber(photo: string, index: number) {
+    if (busy || !draft) return;
+    const previousNumber = draft.number;
+    setBusy(true);
+    setReading(index);
+    setReadNote('');
+    setError('');
+    try {
+      if (!photo.startsWith('data:')) {
+        const response = await fetch(photo, {
+          cache: 'no-store',
+          signal: AbortSignal.timeout(15000),
+        });
+        if (!response.ok) throw new Error('โหลดรูปหลักฐานไม่ได้');
+        photo = await evidenceData(await response.blob());
+      }
+      const { number } = await api.request(
+        disposalPath + '/read-number',
+        z.object({ number: z.string() }),
+        {
+          method: 'POST',
+          body: { photo },
+          signal: AbortSignal.timeout(26000),
+        },
+      );
+      if (!number) {
+        setReadNote('Gemini อ่านเลขครุภัณฑ์จากรูปนี้ไม่ชัด กรุณากรอกเอง');
+        return;
+      }
+      setDraft((current) =>
+        current && current.number === previousNumber ? { ...current, number } : current,
+      );
+      setReadNote('Gemini อ่านได้ ' + number + ' กรุณาตรวจเลขกับป้ายก่อนบันทึก');
+    } catch (error) {
+      setError(getErrorMessage(error));
+    } finally {
+      setReading(undefined);
       setBusy(false);
     }
   }
@@ -361,6 +407,17 @@ export function Disposal() {
                     height={64}
                     style={{ objectFit: 'contain' }}
                   />
+                  {list.data?.canReadNumber && (
+                    <Button
+                      size="compact-sm"
+                      variant="light"
+                      disabled={busy}
+                      loading={reading === index}
+                      onClick={() => void readNumber(photo, index)}
+                    >
+                      อ่านเลขด้วย Gemini
+                    </Button>
+                  )}
                   <Button
                     color="red"
                     variant="subtle"
@@ -373,6 +430,16 @@ export function Disposal() {
                   </Button>
                 </Group>
               ))}
+              {list.data?.canReadNumber && draft.photos.length > 0 && (
+                <Text size="sm" c="dimmed">
+                  เมื่อกดอ่านเลข รูปที่เลือกจะถูกส่งไปประมวลผลที่ Google
+                </Text>
+              )}
+              {readNote && (
+                <Text role="status" size="sm">
+                  {readNote}
+                </Text>
+              )}
               {warning}
               <Text size="sm">กรอกช่องที่มี * ให้ครบก่อนยืนยัน</Text>
               <Group>
