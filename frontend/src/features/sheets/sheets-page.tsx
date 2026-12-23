@@ -8,10 +8,12 @@ import { LoadingIndicator } from '@/components/ui/feedback';
 import { ErrorPopup } from '@/components/core/error-popup';
 import { PageHeader } from '@/components/portal/page-header';
 import { ReportPreview } from './report-preview';
+import { Disposal } from './disposal';
 
 export function SheetsPage() {
   const { api, can } = useAuthSession();
   const [preview, setPreview] = useState(false);
+  const [disposal, setDisposal] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<unknown>(null);
   const canView = can('SHEETS_VIEW');
@@ -68,6 +70,9 @@ export function SheetsPage() {
           >
             {preview ? 'ปิดพรีวิวตาราง' : 'พรีวิวตารางรายงาน'}
           </Button>
+          <Button variant="light" aria-expanded={disposal} onClick={() => setDisposal(!disposal)}>
+            เสนอจำหน่าย / Smart Scan
+          </Button>
           {canExport && (
             <Menu>
               <Menu.Target>
@@ -91,6 +96,7 @@ export function SheetsPage() {
           แนะนำ Excel เพื่อคงรูปแบบตาราง วันที่ และลิงก์รูปภาพ
         </Text>
       )}
+      {canView && disposal && <Disposal />}
       <ErrorPopup error={exportError} onRefresh={async () => setExportError(null)} />
       <Paper withBorder radius="lg" p="lg">
         <ErrorPopup
