@@ -31,8 +31,8 @@ let paddle:
   | Promise<Awaited<ReturnType<typeof import('@paddleocr/paddleocr-js').PaddleOCR.create>>>
   | undefined;
 
-async function paddleHits(blob: Blob): Promise<Hit[]> {
-  paddle ??= import('@paddleocr/paddleocr-js')
+function loadPaddle(worker: boolean) {
+  return import('@paddleocr/paddleocr-js')
     .then(({ PaddleOCR }) =>
       PaddleOCR.create({
         textDetectionModelName: 'PP-OCRv5_mobile_det',
@@ -41,15 +41,42 @@ async function paddleHits(blob: Blob): Promise<Hit[]> {
         textRecognitionModelAsset: {
           url: '/ocr/th_PP-OCRv5_mobile_rec.tar',
         },
-        worker: true,
-        ortOptions: { backend: 'wasm', numThreads: 1 },
+        worker,
+        textRecognitionBatchSize: 1,
+        ortOptions: { backend: 'wasm', numThreads: 1, wasmPaths: '/ocr/runtime/' },
       }),
     )
     .catch((error) => {
       paddle = undefined;
       throw error;
     });
-  const [result] = await (await paddle).predict(blob, { textDetLimitSideLen: 1280 });
+}
+
+async function paddleHits(blob: Blob, onReady: () => void): Promise<Hit[]> {
+  paddle ??= loadPaddle(typeof OffscreenCanvas === 'function');
+  const reader = await paddle;
+  onReady();
+  async function predict(engine: Awaited<ReturnType<typeof loadPaddle>>) {
+    const [result] = await engine.predict(blob, {
+      textDetLimitType: 'max',
+      textDetLimitSideLen: 1280,
+      textDetMaxSideLimit: 1280,
+    });
+    return result;
+  }
+  let result;
+  try {
+    result = await predict(reader);
+  } catch (error) {
+    if (
+      !(error instanceof Error) ||
+      !/OffscreenCanvas|2D canvas context in the OCR worker/.test(error.message)
+    )
+      throw error;
+    await reader.dispose();
+    paddle = loadPaddle(false);
+    result = await predict(await paddle);
+  }
   return (result?.items ?? []).flatMap(({ poly, text }) => {
     if (!text.trim() || !poly.length) return [];
     const x = poly.map((point) => point[0]);
@@ -63,7 +90,7 @@ async function paddleHits(blob: Blob): Promise<Hit[]> {
   });
 }
 
-async function detect(blob: Blob, engine: OcrEngine) {
+async function detect(blob: Blob, engine: OcrEngine, onPaddleReady: () => void = () => {}) {
   const hits: Hit[] = [];
   const errors: string[] = [];
   try {
@@ -91,7 +118,7 @@ async function detect(blob: Blob, engine: OcrEngine) {
   }
   try {
     if (engine === 'paddle') {
-      hits.push(...(await paddleHits(blob)));
+      hits.push(...(await paddleHits(blob, onPaddleReady)));
       return { hits, errors };
     }
     const { createWorker, PSM } = await import('tesseract.js');
@@ -190,25 +217,50 @@ export function SmartScan({
       ...current,
       [i]: { hits: [], width, height, source, engine: mode },
     }));
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const detection = await Promise.race([
-      detect(source, mode),
-      new Promise<null>((resolve) => {
-        timer = setTimeout(() => resolve(null), 90000);
-      }),
-    ]).finally(() => clearTimeout(timer));
+    let active = true;
+    let phase = 'โหลด PaddleOCR';
+    if (mode === 'paddle') setMessage('กำลังโหลด PaddleOCR…');
+    const run = async (reader: OcrEngine) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      return Promise.race([
+        detect(source, reader, () => {
+          if (!active) return;
+          phase = 'อ่านภาพด้วย PaddleOCR';
+          setMessage('PaddleOCR กำลังอ่านภาพ…');
+        }),
+        new Promise<null>((resolve) => {
+          timer = setTimeout(() => resolve(null), reader === 'paddle' ? 55000 : 90000);
+        }),
+      ]).finally(() => clearTimeout(timer));
+    };
+    let detection = await run(mode);
+    active = false;
+    let notice = '';
+    if (mode === 'paddle' && (!detection || detection.errors.includes('PaddleOCR'))) {
+      notice = phase + (detection ? ' ไม่สำเร็จ' : ' หมดเวลา');
+      setMessage(notice + ' กำลังลอง Tesseract…');
+      mode = 'tesseract';
+      detection = await run(mode);
+    }
     if (!detection) {
-      setMessage('สแกนหมดเวลา เก็บภาพไว้แล้ว ลองสลับตัวอ่านหรือกรอกเอง');
+      setMessage((notice ? notice + ' และ ' : '') + 'สแกนหมดเวลา เก็บภาพไว้แล้ว');
       return;
     }
     const { hits, errors } = detection;
     setResults((current) => ({ ...current, [i]: { hits, width, height, source, engine: mode } }));
     setMessage(
-      errors.length
-        ? 'อ่านด้วย ' + errors.join(', ') + ' ไม่สำเร็จ ลองอีกครั้งหรือสลับตัวอ่าน'
-        : hits.length
-          ? ''
-          : 'ไม่พบข้อความ ลองสลับตัวอ่านหรือถ่ายใกล้ขึ้น',
+      notice
+        ? notice +
+            (errors.includes('Tesseract')
+              ? ' และ Tesseract อ่านภาพไม่สำเร็จ'
+              : hits.length
+                ? ' ผลที่แสดงมาจาก Tesseract'
+                : ' และ Tesseract ไม่พบข้อความ')
+        : errors.length
+          ? 'อ่านด้วย ' + errors.join(', ') + ' ไม่สำเร็จ ลองอีกครั้งหรือสลับตัวอ่าน'
+          : hits.length
+            ? ''
+            : 'ไม่พบข้อความ ลองสลับตัวอ่านหรือถ่ายใกล้ขึ้น',
     );
   }
   async function compare() {
@@ -291,7 +343,7 @@ export function SmartScan({
         </FileButton>
       </Group>
       <Text role="status" size="sm">
-        {busy ? 'กำลังสแกนบนเครื่อง…' : message}
+        {message || (busy ? 'กำลังสแกนบนเครื่อง…' : '')}
       </Text>
       {photos.length > 0 && (
         <>
