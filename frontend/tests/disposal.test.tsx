@@ -161,7 +161,7 @@ it('saves manual disposal rows and exports through the shared A4 PDF', async () 
   expect(pdf.create).toHaveBeenCalledWith(expect.objectContaining({ format: 'a4' }));
 }, 12000);
 
-it('lets the user choose where to put recognized text and stops on Gemini quota errors', async () => {
+it('lets the user choose where to put recognized text and stops on OpenRouter quota errors', async () => {
   rows = [];
   const user = userEvent.setup();
   render(
@@ -182,7 +182,9 @@ it('lets the user choose where to put recognized text and stops on Gemini quota 
     ),
   );
   await user.click(await screen.findByRole('checkbox', { name: 'อ่านรูป 3' }));
-  const readButton = await screen.findByRole('button', { name: 'อ่านข้อความด้วย Gemini (2 รูป)' });
+  const readButton = await screen.findByRole('button', {
+    name: 'อ่านข้อความด้วย OpenRouter (2 รูป)',
+  });
   await user.click(readButton);
   await waitFor(() => expect(scannedPhotoCounts).toEqual([2]));
   const serialTarget = await screen.findByLabelText('ใส่ข้อความลงช่อง (Serial Number)');
@@ -199,7 +201,7 @@ it('lets the user choose where to put recognized text and stops on Gemini quota 
   expect(rows).toHaveLength(0);
   quotaLimited = true;
   await user.click(readButton);
-  await screen.findByText('Gemini ใช้งานไม่ได้ในขณะนี้');
+  await screen.findByText('OpenRouter ใช้งานไม่ได้ในขณะนี้');
   expect(readButton).toHaveProperty('disabled', true);
   expect(field).toHaveProperty('value', 'IQI-CAM-6008023A');
 });
