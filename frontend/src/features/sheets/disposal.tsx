@@ -37,9 +37,9 @@ function evidenceData(blob: Blob) {
     reader.readAsDataURL(blob);
   });
 }
-const geminiFields = z.enum(['number', 'code', 'name', 'serial', 'brand', 'model']);
-const geminiChoices = geminiFields.options.map((value) => ({ value, label: labels[value] }));
-const suggestionSchema = z.object({ field: geminiFields, text: z.string().min(1).max(150) });
+const labelFields = z.enum(['number', 'code', 'name', 'serial', 'brand', 'model']);
+const labelChoices = labelFields.options.map((value) => ({ value, label: labels[value] }));
+const suggestionSchema = z.object({ field: labelFields, text: z.string().min(1).max(150) });
 type Suggestion = z.infer<typeof suggestionSchema>;
 const optional = ['code', 'serial', 'brand', 'model'];
 const disposalPath = '/api/sheets/disposal';
@@ -104,7 +104,7 @@ export function Disposal() {
   const [suggestions, setSuggestions] = useState<
     (Suggestion & { target: Suggestion['field']; applied?: boolean })[]
   >([]);
-  const [geminiLimited, setGeminiLimited] = useState(false);
+  const [readingLimited, setReadingLimited] = useState(false);
   const [error, setError] = useState('');
   const number = numberUnspecified ? '' : assetKey(draft?.number ?? '');
   const matches = number
@@ -253,7 +253,7 @@ export function Disposal() {
     }
   }
   async function readLabel() {
-    if (busy || !selectedPhotos.length || geminiLimited) return;
+    if (busy || !selectedPhotos.length || readingLimited) return;
     setSuggestions([]);
     setBusy(true);
     setReading(true);
@@ -282,10 +282,10 @@ export function Disposal() {
       setReadNote(
         result.length
           ? 'ตรวจข้อความกับป้าย แล้วเลือกช่องที่ต้องการกรอก'
-          : 'Gemini อ่านข้อมูลจากรูปนี้ไม่ชัด กรุณากรอกเอง',
+          : 'OpenRouter อ่านข้อมูลจากรูปนี้ไม่ชัด กรุณากรอกเอง',
       );
     } catch (error) {
-      if (error instanceof ApiError && error.status === 429) setGeminiLimited(true);
+      if (error instanceof ApiError && [402, 429].includes(error.status)) setReadingLimited(true);
       else setError(getErrorMessage(error));
     } finally {
       setReading(false);
@@ -485,7 +485,7 @@ export function Disposal() {
                             {list.data?.canReadLabel && (
                               <Checkbox
                                 label={'อ่านรูป ' + (index + 1)}
-                                disabled={busy || geminiLimited}
+                                disabled={busy || readingLimited}
                                 checked={!excludedPhotos.includes(index)}
                                 onChange={(event) => {
                                   const checked = event.currentTarget.checked;
@@ -529,11 +529,11 @@ export function Disposal() {
                           fullWidth={mobile}
                           size={mobile ? 'md' : 'sm'}
                           variant="light"
-                          disabled={busy || geminiLimited || !selectedPhotos.length}
+                          disabled={busy || readingLimited || !selectedPhotos.length}
                           loading={reading}
                           onClick={() => void readLabel()}
                         >
-                          อ่านข้อความด้วย Gemini ({selectedPhotos.length} รูป)
+                          อ่านข้อความด้วย OpenRouter ({selectedPhotos.length} รูป)
                         </Button>
                         <Text size="sm" c="dimmed">
                           เลือกเฉพาะรูปของครุภัณฑ์ชิ้นเดียว รูปที่เลือกจะส่งให้ Google
@@ -542,9 +542,9 @@ export function Disposal() {
                       </>
                     )}
                   </Stack>
-                  {geminiLimited && (
-                    <Alert color="orange" role="alert" title="Gemini ใช้งานไม่ได้ในขณะนี้">
-                      โควตาหรือขีดจำกัดการใช้งาน Gemini เต็มแล้ว กรุณากรอกข้อมูลเอง
+                  {readingLimited && (
+                    <Alert color="orange" role="alert" title="OpenRouter ใช้งานไม่ได้ในขณะนี้">
+                      โควตาหรือขีดจำกัดการใช้งาน OpenRouter เต็มแล้ว กรุณากรอกข้อมูลเอง
                       ระบบจะไม่เรียกซ้ำหรือเปลี่ยนเป็นแบบเสียเงิน
                     </Alert>
                   )}
@@ -558,9 +558,9 @@ export function Disposal() {
                           <NativeSelect
                             label={'ใส่ข้อความลงช่อง (' + labels[item.field] + ')'}
                             value={item.target}
-                            data={geminiChoices}
+                            data={labelChoices}
                             onChange={(e) => {
-                              const target = geminiFields.parse(e.currentTarget.value);
+                              const target = labelFields.parse(e.currentTarget.value);
                               setSuggestions((current) =>
                                 current.map((entry, i) =>
                                   i === index ? { ...entry, target, applied: false } : entry,
