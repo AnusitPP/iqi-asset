@@ -124,21 +124,39 @@ vi.mock('tesseract.js', () => ({
   createWorker: async () => ({
     setParameters: vi.fn(),
     terminate: vi.fn(),
-    recognize: async () => ({
+    recognize: async (image: Blob | HTMLCanvasElement) => ({
       data: {
-        blocks: [
-          {
-            paragraphs: [
-              { lines: [{ words: [{ text: 'ก-01', bbox: { x0: 20, x1: 60, y0: 10, y1: 30 } }] }] },
-            ],
-          },
-        ],
+        text: image instanceof Blob ? '' : 'ก-01',
+        confidence: image instanceof Blob ? 0 : 91,
+        blocks:
+          image instanceof Blob
+            ? []
+            : [
+                {
+                  paragraphs: [
+                    {
+                      lines: [
+                        { words: [{ text: 'ก-01', bbox: { x0: 20, x1: 60, y0: 10, y1: 30 } }] },
+                      ],
+                    },
+                  ],
+                },
+              ],
       },
     }),
   }),
 }));
-it('assigns OCR and QR boxes from one picture to editable fields', async () => {
+it('retries tilted text and assigns OCR and QR boxes to editable fields', async () => {
   rows = [];
+  const rotate = vi.fn();
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+    fillRect: vi.fn(),
+    save: vi.fn(),
+    translate: vi.fn(),
+    rotate,
+    drawImage: vi.fn(),
+    restore: vi.fn(),
+  } as unknown as CanvasRenderingContext2D);
   vi.stubGlobal('createImageBitmap', async () => ({ width: 100, height: 100, close: vi.fn() }));
   const user = userEvent.setup();
   render(
@@ -156,6 +174,7 @@ it('assigns OCR and QR boxes from one picture to editable fields', async () => {
     new File(['x'], 'a.jpg', { type: 'image/jpeg' }),
   );
   const hit = await screen.findByLabelText('ก-01');
+  expect(rotate).toHaveBeenCalledWith((-7 * Math.PI) / 180);
   await user.click(hit);
   expect(screen.getByDisplayValue('ก-01')).toBeTruthy();
   await user.selectOptions(screen.getByLabelText('แตะข้อความเพื่อใส่ในช่อง'), 'serial');

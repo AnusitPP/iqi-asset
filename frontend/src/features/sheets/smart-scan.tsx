@@ -11,6 +11,20 @@ const targets = {
   model: 'รุ่น',
 };
 type Hit = { text: string; box: Bbox };
+function originalBox(box: Bbox, width: number, height: number, angle: number): Bbox {
+  const points = [box.x0, box.x1].flatMap((x) =>
+    [box.y0, box.y1].map((y) => ({
+      x: width / 2 + (x - width / 2) * Math.cos(angle) + (y - height / 2) * Math.sin(angle),
+      y: height / 2 - (x - width / 2) * Math.sin(angle) + (y - height / 2) * Math.cos(angle),
+    })),
+  );
+  return {
+    x0: Math.max(0, Math.min(...points.map((p) => p.x))),
+    x1: Math.min(width, Math.max(...points.map((p) => p.x))),
+    y0: Math.max(0, Math.min(...points.map((p) => p.y))),
+    y1: Math.min(height, Math.max(...points.map((p) => p.y))),
+  };
+}
 async function detect(blob: Blob) {
   const hits: Hit[] = [];
   const errors: string[] = [];
@@ -44,13 +58,54 @@ async function detect(blob: Blob) {
     });
     try {
       await worker.setParameters({ tessedit_pageseg_mode: PSM.SPARSE_TEXT });
-      const { data } = await worker.recognize(blob, {}, { blocks: true });
+      let { data } = await worker.recognize(blob, {}, { blocks: true });
+      let angle = 0;
+      let width = 0;
+      let height = 0;
+      if (!data.text?.trim() || data.confidence < 65) {
+        const bitmap = await createImageBitmap(blob);
+        try {
+          ({ width, height } = bitmap);
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (ctx)
+            for (const tilt of [-7, 7]) {
+              const rotation = (tilt * Math.PI) / 180;
+              ctx.fillStyle = '#fff';
+              ctx.fillRect(0, 0, width, height);
+              ctx.save();
+              ctx.translate(width / 2, height / 2);
+              ctx.rotate(rotation);
+              ctx.drawImage(bitmap, -width / 2, -height / 2);
+              ctx.restore();
+              const { data: candidate } = await worker.recognize(canvas, {}, { blocks: true });
+              if (
+                candidate.text.trim() &&
+                (!data.text?.trim() || candidate.confidence > data.confidence)
+              ) {
+                data = candidate;
+                angle = rotation;
+              }
+              if (data.text?.trim() && data.confidence >= 80) break;
+            }
+        } finally {
+          bitmap.close();
+        }
+      }
+      const add = (text: string, box: Bbox) => {
+        if (text.trim())
+          hits.push({
+            text: text.trim(),
+            box: angle ? originalBox(box, width, height, angle) : box,
+          });
+      };
       for (const block of data.blocks ?? [])
         for (const paragraph of block.paragraphs)
           for (const line of paragraph.lines) {
-            for (const word of line.words)
-              if (word.text.trim()) hits.push({ text: word.text.trim(), box: word.bbox });
-            if (line.words.length > 1) hits.push({ text: line.text.trim(), box: line.bbox });
+            for (const word of line.words) add(word.text, word.bbox);
+            if (line.words.length > 1) add(line.text, line.bbox);
           }
     } finally {
       await worker.terminate();
