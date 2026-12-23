@@ -1,12 +1,17 @@
-import { Alert, Button, SimpleGrid, Stack, Text } from '@mantine/core';
+import { ActionIcon, Alert, Button, FileButton, Group, Stack, Text } from '@mantine/core';
+import { Camera } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 export function DisposalCamera({
+  stream,
+  permissionError,
   count,
   busy,
   onCapture,
   onDone,
 }: {
+  stream?: MediaStream;
+  permissionError: string;
   count: number;
   busy: boolean;
   onCapture: (file: File) => Promise<void>;
@@ -16,31 +21,20 @@ export function DisposalCamera({
   const [ready, setReady] = useState(false);
   const [capturing, setCapturing] = useState(false);
   const [error, setError] = useState('');
+  const resetNativeCamera = useRef<() => void>(null);
   useEffect(() => {
+    const preview = video.current;
+    if (!stream || !preview) return;
     let closed = false;
-    let stream: MediaStream | undefined;
-    async function start() {
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          audio: false,
-          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1600 } },
-        });
-        if (closed || !video.current) {
-          stream.getTracks().forEach((track) => track.stop());
-          return;
-        }
-        video.current.srcObject = stream;
-        await video.current.play();
-      } catch {
-        if (!closed) setError('เปิดกล้องไม่ได้ ตรวจสิทธิ์กล้อง หรือกลับไปแนบรูปจากเครื่อง');
-      }
-    }
-    void start();
+    preview.srcObject = stream;
+    void preview.play().catch(() => {
+      if (!closed) setError('Safari เล่นภาพจากกล้องไม่ได้ ลองถ่ายด้วยกล้องของเครื่อง');
+    });
     return () => {
       closed = true;
-      stream?.getTracks().forEach((track) => track.stop());
+      preview.srcObject = null;
     };
-  }, []);
+  }, [stream]);
   async function takePhoto() {
     const preview = video.current;
     if (busy || capturing || count >= 6 || !preview?.videoWidth) return;
@@ -70,41 +64,63 @@ export function DisposalCamera({
   }
   return (
     <Stack gap="sm" flex={1} mih={0}>
-      <video
-        ref={video}
-        autoPlay
-        muted
-        playsInline
-        aria-label="ภาพจากกล้อง"
-        onCanPlay={() => setReady(true)}
-        style={{
-          width: '100%',
-          height: 'min(55dvh, 480px)',
-          objectFit: 'contain',
-          background: '#171717',
-          borderRadius: 8,
-        }}
-      />
-      {error && (
+      {!permissionError && (
+        <video
+          ref={video}
+          autoPlay
+          muted
+          playsInline
+          aria-label="ภาพจากกล้อง"
+          onCanPlay={() => setReady(true)}
+          style={{
+            width: '100%',
+            height: 'min(55dvh, 480px)',
+            objectFit: 'contain',
+            background: '#171717',
+            borderRadius: 8,
+          }}
+        />
+      )}
+      {(error || permissionError) && (
         <Alert color="red" role="alert">
-          {error}
+          {permissionError || error}
         </Alert>
       )}
       <Text role="status" size="sm">
-        {!ready && !error ? 'กำลังเปิดกล้อง…' : 'รูปหลักฐาน ' + count + '/6'}
+        {!ready && !error && !permissionError ? 'กำลังเปิดกล้อง…' : 'รูปหลักฐาน ' + count + '/6'}
       </Text>
-      <SimpleGrid cols={2} mt="auto" spacing="xs" pb="env(safe-area-inset-bottom)">
-        <Button
-          size="md"
-          disabled={!ready || busy || capturing || count >= 6}
-          onClick={() => void takePhoto()}
-        >
-          ถ่ายภาพ
-        </Button>
+      <Group mt="auto" gap="xs" pb="env(safe-area-inset-bottom)">
+        {!ready || permissionError ? (
+          <FileButton
+            resetRef={resetNativeCamera}
+            accept="image/*"
+            capture="environment"
+            onChange={async (file) => {
+              if (file) await onCapture(file);
+              resetNativeCamera.current?.();
+            }}
+          >
+            {(props) => (
+              <Button {...props} variant="light" disabled={busy || count >= 6}>
+                ถ่ายด้วยกล้องของเครื่อง
+              </Button>
+            )}
+          </FileButton>
+        ) : (
+          <ActionIcon
+            size={44}
+            aria-label="ถ่ายภาพ"
+            title="ถ่ายภาพ"
+            disabled={!ready || busy || capturing || count >= 6}
+            onClick={() => void takePhoto()}
+          >
+            <Camera size={20} aria-hidden="true" />
+          </ActionIcon>
+        )}
         <Button size="md" variant="light" disabled={busy || capturing} onClick={onDone}>
-          ถ่ายเสร็จ
+          {!ready || permissionError ? 'กลับไปที่ฟอร์ม' : 'ถ่ายเสร็จ'}
         </Button>
-      </SimpleGrid>
+      </Group>
     </Stack>
   );
 }
