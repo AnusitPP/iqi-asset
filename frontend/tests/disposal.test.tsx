@@ -8,6 +8,7 @@ import { Disposal } from '../src/features/sheets/disposal';
 import { assetKey, type Entry } from '../src/features/sheets/disposal-report';
 let rows: Entry[] = [];
 let quotaLimited = false;
+const scannedPhotoCounts: number[] = [];
 const pdf = vi.hoisted(() => ({ save: vi.fn(), create: vi.fn() }));
 vi.mock('html-to-image', () => ({
   getFontEmbedCSS: async () => '',
@@ -35,8 +36,13 @@ vi.mock('../src/features/auth/auth-provider', () => ({
     user: { id: 'abc', name: 'ผู้ตรวจ' },
     can: () => true,
     api: {
-      request: async (path: string, _schema: unknown, options?: { body?: { entry: Entry } }) => {
+      request: async (
+        path: string,
+        _schema: unknown,
+        options?: { body?: { entry?: Entry; photos?: string[] } },
+      ) => {
         if (path.endsWith('/read-label')) {
+          scannedPhotoCounts.push(options?.body?.photos?.length ?? 0);
           if (quotaLimited) throw new ApiError('', 429);
           return {
             suggestions: [
@@ -45,7 +51,7 @@ vi.mock('../src/features/auth/auth-provider', () => ({
             ],
           };
         }
-        if (options?.body) {
+        if (options?.body?.entry) {
           rows = [{ ...options.body.entry, id: 'new', revision: '1' }, ...rows];
           return { ok: true };
         }
@@ -61,6 +67,7 @@ vi.mock('../src/features/auth/auth-provider', () => ({
   }),
 }));
 afterEach(() => {
+  scannedPhotoCounts.length = 0;
   quotaLimited = false;
   cleanup();
   vi.restoreAllMocks();
@@ -146,10 +153,19 @@ it('lets the user choose where to put recognized text and stops on Gemini quota 
   await screen.findByRole('table', { name: 'ตารางรายการครุภัณฑ์' });
   await user.click(screen.getByRole('button', { name: 'เพิ่มรายการเสนอจำหน่าย' }));
   const dialog = screen.getByRole('dialog');
-  const input = dialog.querySelector<HTMLInputElement>('input[type=file]')!;
-  await user.upload(input, new File(['fake jpeg'], 'label.jpg', { type: 'image/jpeg' }));
-  const readButton = await screen.findByRole('button', { name: 'อ่านข้อความด้วย Gemini' });
+  const [camera, gallery] = dialog.querySelectorAll<HTMLInputElement>('input[type=file]');
+  const first = new File(['fake jpeg photo 1'], 'label-front.jpg', { type: 'image/jpeg' });
+  await user.upload(camera!, first);
+  await screen.findByRole('button', { name: 'ถ่ายอีกภาพ' });
+  await user.upload(camera!, first);
+  await screen.findByAltText('รูปหลักฐาน 2');
+  await user.upload(gallery!, [
+    new File(['fake jpeg photo 3'], 'label-side.jpg', { type: 'image/jpeg' }),
+  ]);
+  await user.click(await screen.findByRole('checkbox', { name: 'อ่านรูป 3' }));
+  const readButton = await screen.findByRole('button', { name: 'อ่านข้อความด้วย Gemini (2 รูป)' });
   await user.click(readButton);
+  await waitFor(() => expect(scannedPhotoCounts).toEqual([2]));
   const serialTarget = await screen.findByLabelText('ใส่ข้อความลงช่อง (Serial Number)');
   expect(screen.queryByDisplayValue('IQI-CAM-6008023')).toBeNull();
   await user.selectOptions(serialTarget, 'code');

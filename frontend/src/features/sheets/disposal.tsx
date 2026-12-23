@@ -3,6 +3,7 @@ import {
   Autocomplete,
   NativeSelect,
   Button,
+  Checkbox,
   Group,
   Modal,
   Paper,
@@ -13,7 +14,7 @@ import {
   FileButton,
 } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { get } from 'idb-keyval';
 import { useMediaQuery } from '@mantine/hooks';
 import { z } from 'zod';
@@ -80,7 +81,11 @@ export function Disposal() {
   const [original, setOriginal] = useState<Entry>();
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
-  const [reading, setReading] = useState<number>();
+  const [reading, setReading] = useState(false);
+  const [excludedPhotos, setExcludedPhotos] = useState<number[]>([]);
+  const resetCamera = useRef<() => void>(null);
+  const resetGallery = useRef<() => void>(null);
+  const selectedPhotos = draft?.photos.filter((_, index) => !excludedPhotos.includes(index)) ?? [];
   const [readNote, setReadNote] = useState('');
   const [suggestions, setSuggestions] = useState<
     (Suggestion & { target: Suggestion['field']; applied?: boolean })[]
@@ -101,6 +106,7 @@ export function Disposal() {
     setError('');
     setOriginal(local ? undefined : item);
     setSuggestions([]);
+    setExcludedPhotos([]);
     setReadNote('');
     setDraft(
       item ?? {
@@ -174,33 +180,40 @@ export function Disposal() {
       const photos = [...draft.photos];
       for (const file of files)
         photos.push(await evidenceData(await preparePhotoForUpload(file, 350000)));
-      setDraft({ ...draft, photos });
+      setDraft((current) => current && { ...current, photos });
     } catch (error) {
       setError(getErrorMessage(error));
     } finally {
+      resetCamera.current?.();
+      resetGallery.current?.();
       setBusy(false);
     }
   }
-  async function readLabel(photo: string, index: number) {
-    if (busy || !draft || geminiLimited) return;
+  async function readLabel() {
+    if (busy || !selectedPhotos.length || geminiLimited) return;
     setSuggestions([]);
     setBusy(true);
-    setReading(index);
+    setReading(true);
     setReadNote('');
     setError('');
     try {
-      if (!photo.startsWith('data:')) {
-        const response = await fetch(photo, {
-          cache: 'no-store',
-          signal: AbortSignal.timeout(15000),
-        });
-        if (!response.ok) throw new Error('โหลดรูปหลักฐานไม่ได้');
-        photo = await evidenceData(await response.blob());
+      const photos = [];
+      for (const photo of selectedPhotos) {
+        if (photo.startsWith('data:')) photos.push(photo);
+        else {
+          const response = await fetch(photo, {
+            cache: 'no-store',
+            signal: AbortSignal.timeout(15000),
+          });
+          if (!response.ok) throw new Error('โหลดรูปหลักฐานไม่ได้');
+          const file = new File([await response.blob()], 'photo.jpg', { type: 'image/jpeg' });
+          photos.push(await evidenceData(await preparePhotoForUpload(file, 350000)));
+        }
       }
       const { suggestions: result } = await api.request(
         disposalPath + '/read-label',
         z.object({ suggestions: z.array(suggestionSchema).max(6) }),
-        { method: 'POST', body: { photo }, signal: AbortSignal.timeout(26000) },
+        { method: 'POST', body: { photos }, signal: AbortSignal.timeout(26000) },
       );
       setSuggestions(result.map((item) => ({ ...item, target: item.field })));
       setReadNote(
@@ -212,7 +225,7 @@ export function Disposal() {
       if (error instanceof ApiError && error.status === 429) setGeminiLimited(true);
       else setError(getErrorMessage(error));
     } finally {
-      setReading(undefined);
+      setReading(false);
       setBusy(false);
     }
   }
@@ -330,6 +343,162 @@ export function Disposal() {
         >
           {draft && (
             <Stack>
+              <Stack gap="xs">
+                <Text fw={600}>รูปหลักฐาน ({draft.photos.length}/6)</Text>
+                <SimpleGrid cols={mobile ? 1 : 2} spacing="xs">
+                  <FileButton
+                    resetRef={resetCamera}
+                    accept="image/*"
+                    capture="environment"
+                    onChange={(file) => addPhotos(file ? [file] : [])}
+                  >
+                    {(props) => (
+                      <Button
+                        {...props}
+                        size={mobile ? 'md' : 'sm'}
+                        variant="light"
+                        disabled={busy || draft.photos.length >= 6}
+                      >
+                        {draft.photos.length ? 'ถ่ายอีกภาพ' : 'ถ่ายรูปหลักฐาน'}
+                      </Button>
+                    )}
+                  </FileButton>
+                  <FileButton
+                    resetRef={resetGallery}
+                    accept="image/*"
+                    multiple
+                    onChange={addPhotos}
+                  >
+                    {(props) => (
+                      <Button
+                        {...props}
+                        size={mobile ? 'md' : 'sm'}
+                        variant="default"
+                        disabled={busy || draft.photos.length >= 6}
+                      >
+                        แนบรูปจากเครื่อง
+                      </Button>
+                    )}
+                  </FileButton>
+                </SimpleGrid>
+                <SimpleGrid cols={{ base: 2, sm: 3 }} spacing="xs">
+                  {draft.photos.map((photo, index) => (
+                    <Paper key={index} p="xs" withBorder>
+                      <Stack gap="xs">
+                        <img
+                          src={photo}
+                          alt={'รูปหลักฐาน ' + (index + 1)}
+                          style={{ width: '100%', height: 112, objectFit: 'contain' }}
+                        />
+                        {list.data?.canReadLabel && (
+                          <Checkbox
+                            label={'อ่านรูป ' + (index + 1)}
+                            disabled={busy || geminiLimited}
+                            checked={!excludedPhotos.includes(index)}
+                            onChange={(event) => {
+                              const checked = event.currentTarget.checked;
+                              setExcludedPhotos((current) =>
+                                checked ? current.filter((i) => i !== index) : [...current, index],
+                              );
+                            }}
+                          />
+                        )}
+                        <Button
+                          color="red"
+                          size="xs"
+                          variant="subtle"
+                          disabled={busy}
+                          onClick={() => {
+                            setDraft(
+                              (current) =>
+                                current && {
+                                  ...current,
+                                  photos: current.photos.filter((_, i) => i !== index),
+                                },
+                            );
+                            setExcludedPhotos((current) =>
+                              current
+                                .filter((i) => i !== index)
+                                .map((i) => (i > index ? i - 1 : i)),
+                            );
+                          }}
+                        >
+                          ลบรูป {index + 1}
+                        </Button>
+                      </Stack>
+                    </Paper>
+                  ))}
+                </SimpleGrid>
+                {list.data?.canReadLabel && draft.photos.length > 0 && (
+                  <>
+                    <Button
+                      fullWidth={mobile}
+                      size={mobile ? 'md' : 'sm'}
+                      variant="light"
+                      disabled={busy || geminiLimited || !selectedPhotos.length}
+                      loading={reading}
+                      onClick={() => void readLabel()}
+                    >
+                      อ่านข้อความด้วย Gemini ({selectedPhotos.length} รูป)
+                    </Button>
+                    <Text size="sm" c="dimmed">
+                      เลือกเฉพาะรูปของครุภัณฑ์ชิ้นเดียว รูปที่เลือกจะส่งให้ Google
+                      อ่านพร้อมกันในคำขอเดียว
+                    </Text>
+                  </>
+                )}
+              </Stack>
+              {geminiLimited && (
+                <Alert color="orange" role="alert" title="Gemini ใช้งานไม่ได้ในขณะนี้">
+                  โควตาหรือขีดจำกัดการใช้งาน Gemini เต็มแล้ว กรุณากรอกข้อมูลเอง
+                  ระบบจะไม่เรียกซ้ำหรือเปลี่ยนเป็นแบบเสียเงิน
+                </Alert>
+              )}
+              {suggestions.map((item, index) => (
+                <Paper key={item.field} withBorder p="xs">
+                  <Stack gap="xs">
+                    <Text size="sm" fw={600}>
+                      {labels[item.field]} · {item.text}
+                    </Text>
+                    <SimpleGrid cols={mobile ? 1 : 2} spacing="xs">
+                      <NativeSelect
+                        label={'ใส่ข้อความลงช่อง (' + labels[item.field] + ')'}
+                        value={item.target}
+                        data={geminiChoices}
+                        onChange={(e) => {
+                          const target = geminiFields.parse(e.currentTarget.value);
+                          setSuggestions((current) =>
+                            current.map((entry, i) =>
+                              i === index ? { ...entry, target, applied: false } : entry,
+                            ),
+                          );
+                        }}
+                      />
+                      <Button
+                        variant="light"
+                        disabled={item.applied}
+                        onClick={() => {
+                          setDraft(
+                            (current) => current && { ...current, [item.target]: item.text },
+                          );
+                          setSuggestions((current) =>
+                            current.map((entry, i) =>
+                              i === index ? { ...entry, applied: true } : entry,
+                            ),
+                          );
+                        }}
+                      >
+                        {item.applied ? 'ใส่แล้ว' : 'ใส่ข้อความ'}
+                      </Button>
+                    </SimpleGrid>
+                  </Stack>
+                </Paper>
+              ))}
+              {readNote && (
+                <Text role="status" size="sm">
+                  {readNote}
+                </Text>
+              )}
               <TextInput
                 required
                 label={labels.number}
@@ -385,6 +554,7 @@ export function Disposal() {
                         value={draft.name}
                         maxLength={150}
                         onChange={(name) => setDraft({ ...draft, name })}
+                        comboboxProps={{ withinPortal: false }}
                         data={knownNames}
                         limit={8}
                       />
@@ -401,122 +571,9 @@ export function Disposal() {
                     ),
                   )}
               </SimpleGrid>
-              <Group>
-                <FileButton
-                  accept="image/*"
-                  capture="environment"
-                  onChange={(file) => addPhotos(file ? [file] : [])}
-                >
-                  {(props) => (
-                    <Button {...props} variant="light" disabled={busy || draft.photos.length >= 6}>
-                      ถ่ายรูปหลักฐาน
-                    </Button>
-                  )}
-                </FileButton>
-                <FileButton accept="image/*" multiple onChange={addPhotos}>
-                  {(props) => (
-                    <Button
-                      {...props}
-                      variant="default"
-                      disabled={busy || draft.photos.length >= 6}
-                    >
-                      แนบรูป ({draft.photos.length}/6)
-                    </Button>
-                  )}
-                </FileButton>
-              </Group>
-              {draft.photos.map((photo, index) => (
-                <Group key={index}>
-                  {/* Local and authenticated Drive evidence URLs can both be previewed. */}
-                  <img
-                    src={photo}
-                    alt={'รูปหลักฐาน ' + (index + 1)}
-                    width={80}
-                    height={64}
-                    style={{ objectFit: 'contain' }}
-                  />
-                  {list.data?.canReadLabel && (
-                    <Button
-                      size="compact-sm"
-                      variant="light"
-                      disabled={busy || geminiLimited}
-                      loading={reading === index}
-                      onClick={() => void readLabel(photo, index)}
-                    >
-                      อ่านข้อความด้วย Gemini
-                    </Button>
-                  )}
-                  <Button
-                    color="red"
-                    variant="subtle"
-                    disabled={busy}
-                    onClick={() =>
-                      setDraft({ ...draft, photos: draft.photos.filter((_, i) => i !== index) })
-                    }
-                  >
-                    ลบรูป {index + 1}
-                  </Button>
-                </Group>
-              ))}
-              {list.data?.canReadLabel && draft.photos.length > 0 && (
-                <Text size="sm" c="dimmed">
-                  เมื่อกดอ่านข้อความ รูปที่เลือกจะถูกส่งไปประมวลผลที่ Google
-                </Text>
-              )}
-              {geminiLimited && (
-                <Alert color="orange" role="alert" title="Gemini ใช้งานไม่ได้ในขณะนี้">
-                  โควตาหรือขีดจำกัดการใช้งาน Gemini เต็มแล้ว กรุณากรอกข้อมูลเอง
-                  ระบบจะไม่เรียกซ้ำหรือเปลี่ยนเป็นแบบเสียเงิน
-                </Alert>
-              )}
-              {suggestions.map((item, index) => (
-                <Paper key={item.field} withBorder p="xs">
-                  <Stack gap="xs">
-                    <Text size="sm" fw={600}>
-                      {labels[item.field]} · {item.text}
-                    </Text>
-                    <Group align="end" grow>
-                      <NativeSelect
-                        label={'ใส่ข้อความลงช่อง (' + labels[item.field] + ')'}
-                        value={item.target}
-                        data={geminiChoices}
-                        onChange={(e) => {
-                          const target = geminiFields.parse(e.currentTarget.value);
-                          setSuggestions((current) =>
-                            current.map((entry, i) =>
-                              i === index ? { ...entry, target, applied: false } : entry,
-                            ),
-                          );
-                        }}
-                      />
-                      <Button
-                        variant="light"
-                        disabled={item.applied}
-                        onClick={() => {
-                          setDraft(
-                            (current) => current && { ...current, [item.target]: item.text },
-                          );
-                          setSuggestions((current) =>
-                            current.map((entry, i) =>
-                              i === index ? { ...entry, applied: true } : entry,
-                            ),
-                          );
-                        }}
-                      >
-                        {item.applied ? 'ใส่แล้ว' : 'ใส่ข้อความ'}
-                      </Button>
-                    </Group>
-                  </Stack>
-                </Paper>
-              ))}
-              {readNote && (
-                <Text role="status" size="sm">
-                  {readNote}
-                </Text>
-              )}
               {warning}
               <Text size="sm">กรอกช่องที่มี * ให้ครบก่อนยืนยัน</Text>
-              <Group>
+              <SimpleGrid cols={mobile ? 1 : 2} spacing="xs">
                 {[false, true].map((again) => (
                   <Button
                     key={String(again)}
@@ -536,7 +593,7 @@ export function Disposal() {
                     {again ? 'บันทึกและเพิ่มถัดไป' : 'ยืนยันบันทึก'}
                   </Button>
                 ))}
-              </Group>
+              </SimpleGrid>
             </Stack>
           )}
         </Modal>
