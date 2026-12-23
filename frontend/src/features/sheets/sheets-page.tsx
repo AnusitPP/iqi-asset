@@ -71,7 +71,7 @@ export function SheetsPage() {
             {preview ? 'ปิดพรีวิวตาราง' : 'พรีวิวตารางรายงาน'}
           </Button>
           <Button variant="light" aria-expanded={disposal} onClick={() => setDisposal(!disposal)}>
-            เสนอจำหน่าย / Smart Scan
+            เสนอจำหน่าย
           </Button>
           {canExport && (
             <Menu>

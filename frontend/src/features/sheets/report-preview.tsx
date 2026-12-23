@@ -50,7 +50,13 @@ function toggle<T>(values: T[], value: T) {
   return values.includes(value) ? values.filter((item) => item !== value) : [...values, value];
 }
 
-export function ReportPreview() {
+export function ReportPreview({
+  sourceRows,
+  rowActions,
+}: {
+  sourceRows?: string[][];
+  rowActions?: (rowIndex: number) => ReactNode;
+} = {}) {
   const { api, can } = useAuthSession();
   const [page, setPage] = useState(1);
   const [condition, setCondition] = useState('ทั้งหมด');
@@ -74,6 +80,7 @@ export function ReportPreview() {
   const report = useQuery({
     queryKey: ['asset-report-preview'],
     queryFn: ({ signal }) => systemService.fetchAssetReport(api, signal),
+    enabled: sourceRows === undefined,
   });
   const layoutKey = JSON.stringify([
     condition,
@@ -87,7 +94,7 @@ export function ReportPreview() {
     selectedFields,
     title,
   ]);
-  const reportRows = report.data?.rows;
+  const reportRows = sourceRows ?? report.data?.rows;
   useEffect(() => {
     const paper = measure.current?.querySelector('article');
     const body = paper?.querySelector<HTMLTableSectionElement>('[data-report-body]');
@@ -149,9 +156,10 @@ export function ReportPreview() {
     if (paper.firstElementChild) observer.observe(paper.firstElementChild);
     return () => observer.disconnect();
   }, [layoutKey, reportRows, report.error]);
-  if (report.isPending) return <LoadingIndicator />;
-  if (report.error) return <ErrorPopup error={report.error} onRefresh={() => report.refetch()} />;
-  const [headers = [], ...data] = report.data.rows;
+  if (!reportRows && report.isPending) return <LoadingIndicator />;
+  if (!sourceRows && report.error)
+    return <ErrorPopup error={report.error} onRefresh={() => report.refetch()} />;
+  const [headers = [], ...data] = reportRows ?? [];
   const records = data
     .map((values, index) => ({ values, number: index + 1 }))
     .filter((row) => row.values.some((value) => value.trim()));
@@ -194,7 +202,8 @@ export function ReportPreview() {
     customizing
       ? selectedFields.includes(field.source)
       : fields.some((defaultField) => defaultField.source === field.source) &&
-        filtered.some((row) => Boolean(row.values[field.index]?.trim())),
+        (sourceRows !== undefined ||
+          filtered.some((row) => Boolean(row.values[field.index]?.trim()))),
   );
   const columns = detailColumns.filter(({ source }) => !compact || !hiddenDetails.includes(source));
   const summaryColumns = [
@@ -424,30 +433,32 @@ export function ReportPreview() {
         </Stack>
       )}
       <Group mb="md">
-        {can('SHEETS_ADD') && (
+        {!sourceRows && can('SHEETS_ADD') && (
           <ReportEntryForm
             onSaved={() => {
               void report.refetch();
             }}
           />
         )}
-        {can('SHEETS_TRASH') && (
+        {!sourceRows && can('SHEETS_TRASH') && (
           <ReportManageEntries
             api={api}
-            rows={report.data.rows}
+            rows={reportRows ?? []}
             onChanged={() => {
               resetSelection();
               return report.refetch();
             }}
           />
         )}
-        <Button
-          variant="default"
-          disabled={generating}
-          onClick={() => setCustomizing(!customizing)}
-        >
-          {customizing ? 'ปิดตัวเลือก PDF' : 'เลือกข้อมูลสำหรับ PDF'}
-        </Button>
+        {(!sourceRows || can('SHEETS_EXPORT')) && (
+          <Button
+            variant="default"
+            disabled={generating}
+            onClick={() => setCustomizing(!customizing)}
+          >
+            {customizing ? 'ปิดตัวเลือก PDF' : 'เลือกข้อมูลสำหรับ PDF'}
+          </Button>
+        )}
         {customizing && (
           <Button
             onClick={() => void downloadPdf()}
@@ -523,6 +534,7 @@ export function ReportPreview() {
           currentPage === (customizing ? selectedPages[0] : 1),
           selectedRows,
           showTableHeading(previewRows, previousPreviewRows),
+          true,
         )}
       </div>
       <div className={styles.capture} aria-hidden="true" ref={capture}>
@@ -534,7 +546,13 @@ export function ReportPreview() {
     </Box>
   );
 
-  function paper(rows: ReportRow[], firstPage: boolean, summary: ReportRow[], showHeading = true) {
+  function paper(
+    rows: ReportRow[],
+    firstPage: boolean,
+    summary: ReportRow[],
+    showHeading = true,
+    interactive = false,
+  ) {
     const status = grouped && rows[0] ? rowStatus(rows[0]) : '';
     const caption = status
       ? `${activeStatuses.indexOf(status) + 1}. รายการ${status}`
@@ -643,6 +661,10 @@ export function ReportPreview() {
                       {column.kind === 'cost' && value.trim() && Number.isFinite(numericCost)
                         ? numericCost.toLocaleString('th-TH', { maximumFractionDigits: 2 })
                         : value}
+                      {interactive &&
+                        !customizing &&
+                        column.kind === 'asset' &&
+                        rowActions?.(row.number - 1)}
                       {!customizing &&
                         column.kind === 'name' &&
                         serial &&

@@ -24,5 +24,3 @@ frontend/dist/
 *.tsbuildinfo
 docs/mail-previews/
 !tsconfig.json
-
-/frontend/public/ocr/runtime/

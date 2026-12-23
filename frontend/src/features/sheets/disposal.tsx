@@ -4,13 +4,12 @@ import {
   Checkbox,
   Group,
   Modal,
-  NativeSelect,
   Paper,
   SimpleGrid,
   Stack,
   Text,
   TextInput,
-  Textarea,
+  FileButton,
 } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -21,10 +20,26 @@ import { getErrorMessage } from '@/lib/api-client';
 import { bangkokIsoDate } from '@shared/core/extensions/dates.js';
 import { useAuthSession } from '../auth/auth-provider';
 import { systemService } from '@/services/system.service';
-import { SmartScan } from './smart-scan';
-import { preparePhotoForUpload } from '../photos/photo-utils';
-import { assetKey, fields, labels, exportDisposal, type Entry } from './disposal-report';
+import { ReportPreview } from './report-preview';
+import { preparePhotoForUpload, validatePhotoUploadSelection } from '../photos/photo-utils';
+import {
+  assetKey,
+  fields,
+  labels,
+  exportDisposal,
+  reportHeaders,
+  reportRow,
+  type Entry,
+} from './disposal-report';
 
+function evidenceData(blob: Blob) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+}
 const optional = ['code', 'serial', 'brand', 'model'];
 const disposalPath = '/api/sheets/disposal';
 const entrySchema = z.object({
@@ -58,11 +73,9 @@ export function Disposal() {
   const [headers = [], ...rows] = registry.data?.rows ?? [];
   const items = list.data ?? [];
   const [draft, setDraft] = useState<Entry>();
-  const [scanSession, setScanSession] = useState(0);
   const [original, setOriginal] = useState<Entry>();
   const [selected, setSelected] = useState<string[]>([]);
   const [query, setQuery] = useState('');
-  const [condition, setCondition] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const number = assetKey(draft?.number ?? '');
@@ -72,16 +85,13 @@ export function Disposal() {
   const duplicate = items.some(
     (item) => item.number !== original?.number && assetKey(item.number) === number,
   );
-  const visible = items.filter(
-    (item) =>
-      (!condition || item.condition === condition) &&
-      fields.some((k) => assetKey(item[k]).includes(assetKey(query))),
+  const visible = items.filter((item) =>
+    fields.some((k) => assetKey(item[k]).includes(assetKey(query))),
   );
   const chosen = items
     .filter((item) => selected.includes(item.number))
     .sort((a, b) => a.number.localeCompare(b.number, 'th', { numeric: true }));
   function open(item?: Entry, local = false) {
-    setScanSession((value) => value + 1);
     setError('');
     setOriginal(local ? undefined : item);
     setDraft(
@@ -92,9 +102,8 @@ export function Disposal() {
         serial: '',
         brand: '',
         model: '',
-        location: '',
+        location: 'IQI',
         condition: 'ชำรุด',
-        damage: '',
         date: bangkokIsoDate(),
         inspector: user?.name ?? '',
         photos: [],
@@ -116,12 +125,7 @@ export function Disposal() {
                 type: 'image/jpeg',
               });
               const blob = await preparePhotoForUpload(file, 350000);
-              return new Promise<string>((resolve, reject) => {
-                const reader = new FileReader();
-                reader.onload = () => resolve(String(reader.result));
-                reader.onerror = reject;
-                reader.readAsDataURL(blob);
-              });
+              return evidenceData(blob);
             }),
           ),
         };
@@ -144,11 +148,37 @@ export function Disposal() {
       setBusy(false);
     }
   }
-  async function download(format: 'xlsx' | 'pdf') {
+  const costs = new Map(
+    rows.map((row) => [
+      assetKey(row[headers.indexOf('เลขครุภัณฑ์')] ?? ''),
+      row[headers.indexOf('ราคาทุน')] ?? '',
+    ]),
+  );
+  const reportRows = [
+    reportHeaders,
+    ...visible.map((item) => reportRow(item, costs.get(assetKey(item.number)))),
+  ];
+  async function addPhotos(files: File[]) {
+    if (!draft || !files.length || busy) return;
     setBusy(true);
     setError('');
     try {
-      await exportDisposal(chosen, format);
+      validatePhotoUploadSelection(files, 6 - draft.photos.length);
+      const photos = [...draft.photos];
+      for (const file of files)
+        photos.push(await evidenceData(await preparePhotoForUpload(file, 350000)));
+      setDraft({ ...draft, photos });
+    } catch (error) {
+      setError(getErrorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function download() {
+    setBusy(true);
+    setError('');
+    try {
+      await exportDisposal(chosen, costs);
     } catch {
       setError('สร้างรายงานไม่สำเร็จ ลองลดจำนวนรายการแล้วลองอีกครั้ง');
     } finally {
@@ -189,19 +219,13 @@ export function Disposal() {
             </Button>
           )}
           <Text>
-            เลือก {chosen.length} จาก {items.length} รายการ
+            เลือกสำหรับ Excel {chosen.length} จาก {items.length} รายการ
           </Text>
-          {can('SHEETS_EXPORT') &&
-            (['xlsx', 'pdf'] as const).map((f) => (
-              <Button
-                key={f}
-                variant="light"
-                disabled={!chosen.length || busy}
-                onClick={() => download(f)}
-              >
-                {f === 'xlsx' ? 'Excel' : 'PDF A4'}
-              </Button>
-            ))}
+          {can('SHEETS_EXPORT') && (
+            <Button variant="light" disabled={!chosen.length || busy} onClick={download}>
+              Excel
+            </Button>
+          )}
         </Group>
         {can('SHEETS_ADD') &&
           legacy.data
@@ -218,22 +242,11 @@ export function Disposal() {
                 เปิดรายการจากเครื่องนี้เพื่อบันทึก {item.number}
               </Button>
             ))}
-        <SimpleGrid cols={{ base: 1, sm: 2 }}>
-          <TextInput
-            label="ค้นหารายการเสนอจำหน่าย"
-            value={query}
-            onChange={(e) => setQuery(e.currentTarget.value)}
-          />
-          <NativeSelect
-            label="กรองสภาพ"
-            data={[
-              { label: 'ทุกสภาพ', value: '' },
-              ...new Set(items.map((item) => item.condition)),
-            ]}
-            value={condition}
-            onChange={(e) => setCondition(e.currentTarget.value)}
-          />
-        </SimpleGrid>
+        <TextInput
+          label="ค้นหารายการเสนอจำหน่าย"
+          value={query}
+          onChange={(e) => setQuery(e.currentTarget.value)}
+        />
         <Group>
           <Button
             variant="subtle"
@@ -248,46 +261,60 @@ export function Disposal() {
             ล้างการเลือก
           </Button>
         </Group>
-        {visible.map((item) => (
-          <Paper key={item.number} withBorder p="sm" style={{ overflowWrap: 'anywhere' }}>
-            <Checkbox
-              label={item.number + ' · ' + item.name}
-              checked={selected.includes(item.number)}
-              onChange={(e) =>
-                setSelected(
-                  e.currentTarget.checked
-                    ? [...selected, item.number]
-                    : selected.filter((n) => n !== item.number),
-                )
-              }
-            />
-            <Text size="sm">
-              {item.location} · {item.condition} · {item.damage} · {item.photos.length} รูป
-            </Text>
-            <Group>
-              {can('SHEETS_ADD') && (
-                <Button variant="light" disabled={busy} onClick={() => open(item)}>
-                  แก้ไข
-                </Button>
-              )}
-              {can('SHEETS_TRASH') && (
-                <Button
-                  color="red"
-                  variant="subtle"
-                  disabled={busy}
-                  onClick={() => {
-                    if (
-                      window.confirm('ลบรายการเสนอจำหน่าย ' + item.number + ' จากรายการส่วนกลาง?')
-                    )
-                      void save(item);
-                  }}
-                >
-                  ลบ
-                </Button>
-              )}
-            </Group>
-          </Paper>
-        ))}
+        {list.isSuccess && (
+          <ReportPreview
+            sourceRows={reportRows}
+            rowActions={(index) => {
+              const item = visible[index];
+              if (!item) return null;
+              return (
+                <Stack gap={4} mt={4} align="flex-start">
+                  <Checkbox
+                    aria-label={'เลือก ' + item.number + ' · ' + item.name}
+                    checked={selected.includes(item.number)}
+                    onChange={(e) =>
+                      setSelected(
+                        e.currentTarget.checked
+                          ? [...selected, item.number]
+                          : selected.filter((number) => number !== item.number),
+                      )
+                    }
+                  />
+                  <Group gap={4}>
+                    {can('SHEETS_ADD') && (
+                      <Button
+                        size="compact-xs"
+                        variant="light"
+                        disabled={busy}
+                        onClick={() => open(item)}
+                      >
+                        แก้ไข
+                      </Button>
+                    )}
+                    {can('SHEETS_TRASH') && (
+                      <Button
+                        size="compact-xs"
+                        variant="subtle"
+                        color="red"
+                        disabled={busy}
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              'ลบรายการเสนอจำหน่าย ' + item.number + ' จากรายการส่วนกลาง?',
+                            )
+                          )
+                            void save(item);
+                        }}
+                      >
+                        ลบ
+                      </Button>
+                    )}
+                  </Group>
+                </Stack>
+              );
+            }}
+          />
+        )}
         <Modal
           fullScreen={mobile}
           opened={!!draft}
@@ -302,14 +329,6 @@ export function Disposal() {
         >
           {draft && (
             <Stack>
-              <SmartScan
-                key={scanSession}
-                photos={draft.photos}
-                onPhotos={(photos) => setDraft((current) => current && { ...current, photos })}
-                onPick={(field, text) => setDraft({ ...draft, [field]: text })}
-                busy={busy}
-                setBusy={setBusy}
-              />
               <TextInput
                 required
                 label={labels.number}
@@ -354,28 +373,66 @@ export function Disposal() {
                 </Alert>
               )}
               <SimpleGrid cols={{ base: 1, sm: 2 }}>
-                {fields.slice(1).map((k) => {
-                  const props = {
-                    label: labels[k],
-                    required: !optional.includes(k),
-                    value: draft[k],
-                    onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
-                      setDraft({ ...draft, [k]: e.currentTarget.value }),
-                  };
-                  return k === 'damage' ? (
-                    <Textarea key={k} {...props} maxLength={500} />
-                  ) : (
-                    <TextInput
-                      key={k}
-                      {...props}
-                      maxLength={150}
-                      type={k === 'date' ? 'date' : 'text'}
-                    />
-                  );
-                })}
+                {fields.slice(1).map((field) => (
+                  <TextInput
+                    key={field}
+                    label={labels[field]}
+                    required={!optional.includes(field)}
+                    value={draft[field]}
+                    maxLength={150}
+                    type={field === 'date' ? 'date' : 'text'}
+                    onChange={(e) => setDraft({ ...draft, [field]: e.currentTarget.value })}
+                  />
+                ))}
               </SimpleGrid>
+              <Group>
+                <FileButton
+                  accept="image/*"
+                  capture="environment"
+                  onChange={(file) => addPhotos(file ? [file] : [])}
+                >
+                  {(props) => (
+                    <Button {...props} variant="light" disabled={busy || draft.photos.length >= 6}>
+                      ถ่ายรูปหลักฐาน
+                    </Button>
+                  )}
+                </FileButton>
+                <FileButton accept="image/*" multiple onChange={addPhotos}>
+                  {(props) => (
+                    <Button
+                      {...props}
+                      variant="default"
+                      disabled={busy || draft.photos.length >= 6}
+                    >
+                      แนบรูป ({draft.photos.length}/6)
+                    </Button>
+                  )}
+                </FileButton>
+              </Group>
+              {draft.photos.map((photo, index) => (
+                <Group key={index}>
+                  {/* Local and authenticated Drive evidence URLs can both be previewed. */}
+                  <img
+                    src={photo}
+                    alt={'รูปหลักฐาน ' + (index + 1)}
+                    width={80}
+                    height={64}
+                    style={{ objectFit: 'contain' }}
+                  />
+                  <Button
+                    color="red"
+                    variant="subtle"
+                    disabled={busy}
+                    onClick={() =>
+                      setDraft({ ...draft, photos: draft.photos.filter((_, i) => i !== index) })
+                    }
+                  >
+                    ลบรูป {index + 1}
+                  </Button>
+                </Group>
+              ))}
               {warning}
-              <Text size="sm">กรอกช่องที่มี * ให้ครบ และตรวจข้อมูลจากภาพก่อนยืนยัน</Text>
+              <Text size="sm">กรอกช่องที่มี * ให้ครบก่อนยืนยัน</Text>
               <Group>
                 {[false, true].map((again) => (
                   <Button
@@ -386,9 +443,7 @@ export function Disposal() {
                       duplicate ||
                       !number ||
                       fields.some(
-                        (k) =>
-                          (!optional.includes(k) && !draft[k].trim()) ||
-                          draft[k].length > (k === 'damage' ? 500 : 150),
+                        (k) => (!optional.includes(k) && !draft[k].trim()) || draft[k].length > 150,
                       )
                     }
                     onClick={() =>
