@@ -456,7 +456,11 @@ export function ReportPreview({
             disabled={generating}
             onClick={() => setCustomizing(!customizing)}
           >
-            {customizing ? 'ปิดตัวเลือก PDF' : 'เลือกข้อมูลสำหรับ PDF'}
+            {customizing
+              ? 'ปิดตัวเลือก PDF'
+              : sourceRows
+                ? 'เลือกข้อมูลสำหรับ PDF A4'
+                : 'เลือกข้อมูลสำหรับ PDF'}
           </Button>
         )}
         {customizing && (
@@ -465,7 +469,7 @@ export function ReportPreview({
             disabled={!columns.length || !selectedPages.length}
             loading={generating}
           >
-            ดาวน์โหลด PDF
+            {sourceRows ? 'ดาวน์โหลด PDF A4' : 'ดาวน์โหลด PDF'}
           </Button>
         )}
       </Group>
