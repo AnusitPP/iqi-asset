@@ -47,6 +47,9 @@ export function configureRequestSecurity(app, config, csrf) {
     next();
   });
   // Three compressed JPEGs plus base64 overhead stay below Vercel's body limit.
-  app.use(['/api/loan-catalog', '/api/sheets/asset-report'], express.json({ limit: '4mb' }));
+  app.use(
+    ['/api/loan-catalog', '/api/sheets/asset-report', '/api/sheets/disposal'],
+    express.json({ limit: '4mb' }),
+  );
   app.use(express.json({ limit: '2mb' }));
 }

@@ -14,6 +14,7 @@ import {
 const quote = (name) => `'${name.replaceAll("'", "''")}'`;
 const reportTitle = 'รายงานครุภัณฑ์ ปี 70';
 const reportTrashTitle = 'รายการที่ลบ';
+const disposalTitle = 'รายการเสนอจำหน่าย';
 const appointmentKeys = {
   pickup: 'iqi-loan-pickup-times',
   return: 'iqi-return-times',
@@ -73,6 +74,58 @@ export class GoogleSheets {
   }
   assertReportWriteAllowed() {
     assertReportWriteAllowed(this.config.spreadsheetId);
+  }
+  async readDisposal() {
+    const spreadsheetId = this.config.spreadsheetId;
+    const { data } = await this.api.spreadsheets.get({
+      spreadsheetId,
+      fields: 'sheets.properties.title',
+    });
+    if (!data.sheets.some(({ properties }) => properties.title === disposalTitle)) return null;
+    const result = await this.api.spreadsheets.values.get({
+      spreadsheetId,
+      range: quote(disposalTitle),
+      valueRenderOption: 'UNFORMATTED_VALUE',
+    });
+    return result.data.values ?? [];
+  }
+  async writeDisposal(headers, row, values, create, initialize = create) {
+    this.assertReportWriteAllowed();
+    const spreadsheetId = this.config.spreadsheetId;
+    const sheets = this.api.spreadsheets;
+    if (create) {
+      await sheets.batchUpdate({
+        spreadsheetId,
+        requestBody: {
+          requests: [
+            {
+              addSheet: {
+                properties: { title: disposalTitle, gridProperties: { frozenRowCount: 1 } },
+              },
+            },
+          ],
+        },
+      });
+    }
+    if (initialize) {
+      await sheets.values.update({
+        spreadsheetId,
+        range: quote(disposalTitle) + '!A1',
+        valueInputOption: 'RAW',
+        requestBody: { values: [headers, values] },
+      });
+      return;
+    }
+    const range = quote(disposalTitle) + (row ? `!A${row}:P${row}` : '!A:P');
+    if (!values) return sheets.values.clear({ spreadsheetId, range });
+    const request = {
+      spreadsheetId,
+      range,
+      valueInputOption: 'RAW',
+      requestBody: { values: [values] },
+    };
+    if (row) return sheets.values.update(request);
+    return sheets.values.append({ ...request, insertDataOption: 'INSERT_ROWS' });
   }
   async appendAssetReportEntry(values, catalogRow) {
     const spreadsheetId = this.config.spreadsheetId;

@@ -58,7 +58,7 @@ export class PhotoStore {
       this.folderRequests.delete(name);
     }
   }
-  async upload(buffer, name, asset) {
+  async upload(buffer, name, asset, publicPreview = this.publicPhotoPreview) {
     try {
       if (!this.oauthConnected)
         fail(
@@ -93,7 +93,7 @@ export class PhotoStore {
           fields: 'id,webViewLink',
         })
       ).data;
-      if (this.publicPhotoPreview) {
+      if (publicPreview) {
         try {
           await this.drive.permissions.create({
             fileId: file.id,

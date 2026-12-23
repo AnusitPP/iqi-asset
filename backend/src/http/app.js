@@ -1,5 +1,6 @@
 import { hasPermission } from '../../../shared/features/auth/permissions.js';
 import { registerSheetsRoutes } from '../features/sheets/routes.js';
+import { registerDisposalRoutes } from '../features/sheets/disposal.js';
 import { registerUserRoutes } from '../features/users/routes.js';
 import { protectApi } from '../features/auth/middleware/protect-api.js';
 import { registerAuditRoutes } from '../features/audit/routes.js';
@@ -80,6 +81,7 @@ export function createApp(service, config) {
   });
   registerMailRoutes(app, { lendingLedger, readStaffNicknames });
   registerSheetsRoutes(app, { adapter: service.adapter, catalogEditor });
+  registerDisposalRoutes(app, service.adapter, photoStore);
   registerLoansRoutes(app, {
     lendingLedger,
     loanRequests,

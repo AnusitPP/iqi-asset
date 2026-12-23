@@ -1,0 +1,409 @@
+import {
+  Alert,
+  Button,
+  Checkbox,
+  Group,
+  Modal,
+  NativeSelect,
+  Paper,
+  SimpleGrid,
+  Stack,
+  Text,
+  TextInput,
+  Textarea,
+} from '@mantine/core';
+import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+import { get } from 'idb-keyval';
+import { useMediaQuery } from '@mantine/hooks';
+import { z } from 'zod';
+import { getErrorMessage } from '@/lib/api-client';
+import { bangkokIsoDate } from '@shared/core/extensions/dates.js';
+import { useAuthSession } from '../auth/auth-provider';
+import { systemService } from '@/services/system.service';
+import { SmartScan } from './smart-scan';
+import { preparePhotoForUpload } from '../photos/photo-utils';
+import { assetKey, fields, labels, exportDisposal, type Entry } from './disposal-report';
+
+const optional = ['code', 'serial', 'brand', 'model'];
+const disposalPath = '/api/sheets/disposal';
+const entrySchema = z.object({
+  ...(Object.fromEntries(fields.map((field) => [field, z.string()])) as Record<
+    (typeof fields)[number],
+    z.ZodString
+  >),
+  id: z.string(),
+  revision: z.string(),
+  photos: z.array(z.string().regex(/^\/api\/sheets\/disposal\/photo\/[\w-]+$/)),
+});
+export function Disposal() {
+  const { user, api, can } = useAuthSession();
+  const mobile = useMediaQuery('(max-width: 48em)');
+  const legacy = useQuery({
+    queryKey: ['local-disposal', user?.id],
+    queryFn: async () => (await get<Entry[]>('disposal:' + user?.id)) ?? [],
+    enabled: !!user?.id,
+  });
+  const list = useQuery({
+    queryKey: ['disposal', user?.id],
+    queryFn: async ({ signal }) =>
+      (await api.request(disposalPath, z.object({ entries: z.array(entrySchema) }), { signal }))
+        .entries,
+    enabled: !!user?.id,
+  });
+  const registry = useQuery({
+    queryKey: ['asset-report-preview'],
+    queryFn: ({ signal }) => systemService.fetchAssetReport(api, signal),
+  });
+  const [headers = [], ...rows] = registry.data?.rows ?? [];
+  const items = list.data ?? [];
+  const [draft, setDraft] = useState<Entry>();
+  const [scanSession, setScanSession] = useState(0);
+  const [original, setOriginal] = useState<Entry>();
+  const [selected, setSelected] = useState<string[]>([]);
+  const [query, setQuery] = useState('');
+  const [condition, setCondition] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const number = assetKey(draft?.number ?? '');
+  const matches = number
+    ? rows.filter((row) => assetKey(row[headers.indexOf('เลขครุภัณฑ์')] ?? '') === number)
+    : [];
+  const duplicate = items.some(
+    (item) => item.number !== original?.number && assetKey(item.number) === number,
+  );
+  const visible = items.filter(
+    (item) =>
+      (!condition || item.condition === condition) &&
+      fields.some((k) => assetKey(item[k]).includes(assetKey(query))),
+  );
+  const chosen = items
+    .filter((item) => selected.includes(item.number))
+    .sort((a, b) => a.number.localeCompare(b.number, 'th', { numeric: true }));
+  function open(item?: Entry, local = false) {
+    setScanSession((value) => value + 1);
+    setError('');
+    setOriginal(local ? undefined : item);
+    setDraft(
+      item ?? {
+        number: '',
+        code: '',
+        name: '',
+        serial: '',
+        brand: '',
+        model: '',
+        location: '',
+        condition: 'ชำรุด',
+        damage: '',
+        reason: '',
+        date: bangkokIsoDate(),
+        inspector: user?.name ?? '',
+        photos: [],
+      },
+    );
+  }
+  async function save(previous?: Entry, next?: Entry, again = false) {
+    if (!user?.id || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      if (next) {
+        next = {
+          ...next,
+          photos: await Promise.all(
+            next.photos.map(async (photo) => {
+              if (!photo.startsWith('data:') || photo.length <= 470000) return photo;
+              const file = new File([await (await fetch(photo)).blob()], 'photo.jpg', {
+                type: 'image/jpeg',
+              });
+              const blob = await preparePhotoForUpload(file, 350000);
+              return new Promise<string>((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(String(reader.result));
+                reader.onerror = reject;
+                reader.readAsDataURL(blob);
+              });
+            }),
+          ),
+        };
+      }
+      await api.request(disposalPath, z.object({ ok: z.literal(true) }), {
+        method: 'POST',
+        body: {
+          previous: previous && { id: previous.id, revision: previous.revision },
+          entry: next,
+        },
+      });
+      await list.refetch();
+      if (previous) setSelected(selected.filter((n) => n !== previous.number));
+      if (again) open();
+      else setDraft(undefined);
+    } catch (error) {
+      setError(getErrorMessage(error));
+      await list.refetch();
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function download(format: 'xlsx' | 'pdf') {
+    setBusy(true);
+    setError('');
+    try {
+      await exportDisposal(chosen, format);
+    } catch {
+      setError('สร้างรายงานไม่สำเร็จ ลองลดจำนวนรายการแล้วลองอีกครั้ง');
+    } finally {
+      setBusy(false);
+    }
+  }
+  const warning = error && (
+    <Alert color="red" role="alert">
+      {error}
+    </Alert>
+  );
+  return (
+    <Paper withBorder p="md" mb="md">
+      <Stack>
+        <Text size="sm">
+          รายการบันทึกใน Google Sheets และรูปหลักฐานเก็บใน Drive เปิดดูข้ามเครื่องได้
+        </Text>
+        {list.error && (
+          <Alert color="red" title="โหลดรายการเสนอจำหน่ายไม่สำเร็จ" role="alert">
+            <Stack gap="xs" align="flex-start">
+              <Text size="sm">{getErrorMessage(list.error)}</Text>
+              <Button variant="light" loading={list.isFetching} onClick={() => void list.refetch()}>
+                ลองโหลดอีกครั้ง
+              </Button>
+            </Stack>
+          </Alert>
+        )}
+        {!draft && warning}
+        <Group>
+          {can('SHEETS_ADD') && (
+            <Button
+              size="md"
+              fullWidth={mobile}
+              onClick={() => open()}
+              disabled={busy || !list.isSuccess}
+            >
+              เพิ่มรายการเสนอจำหน่าย
+            </Button>
+          )}
+          <Text>
+            เลือก {chosen.length} จาก {items.length} รายการ
+          </Text>
+          {can('SHEETS_EXPORT') &&
+            (['xlsx', 'pdf'] as const).map((f) => (
+              <Button
+                key={f}
+                variant="light"
+                disabled={!chosen.length || busy}
+                onClick={() => download(f)}
+              >
+                {f === 'xlsx' ? 'Excel' : 'PDF A4'}
+              </Button>
+            ))}
+        </Group>
+        {can('SHEETS_ADD') &&
+          legacy.data
+            ?.filter(
+              (item) => !items.some((shared) => assetKey(shared.number) === assetKey(item.number)),
+            )
+            .map((item) => (
+              <Button
+                key={item.number}
+                variant="default"
+                disabled={busy || !list.isSuccess}
+                onClick={() => open(item, true)}
+              >
+                เปิดรายการจากเครื่องนี้เพื่อบันทึก {item.number}
+              </Button>
+            ))}
+        <SimpleGrid cols={{ base: 1, sm: 2 }}>
+          <TextInput
+            label="ค้นหารายการเสนอจำหน่าย"
+            value={query}
+            onChange={(e) => setQuery(e.currentTarget.value)}
+          />
+          <NativeSelect
+            label="กรองสภาพ"
+            data={[
+              { label: 'ทุกสภาพ', value: '' },
+              ...new Set(items.map((item) => item.condition)),
+            ]}
+            value={condition}
+            onChange={(e) => setCondition(e.currentTarget.value)}
+          />
+        </SimpleGrid>
+        <Group>
+          <Button
+            variant="subtle"
+            disabled={!visible.length}
+            onClick={() =>
+              setSelected([...new Set([...selected, ...visible.map((item) => item.number)])])
+            }
+          >
+            เลือกผลค้นหาทั้งหมด ({visible.length})
+          </Button>
+          <Button variant="subtle" onClick={() => setSelected([])}>
+            ล้างการเลือก
+          </Button>
+        </Group>
+        {visible.map((item) => (
+          <Paper key={item.number} withBorder p="sm" style={{ overflowWrap: 'anywhere' }}>
+            <Checkbox
+              label={item.number + ' · ' + item.name}
+              checked={selected.includes(item.number)}
+              onChange={(e) =>
+                setSelected(
+                  e.currentTarget.checked
+                    ? [...selected, item.number]
+                    : selected.filter((n) => n !== item.number),
+                )
+              }
+            />
+            <Text size="sm">
+              {item.location} · {item.condition} · {item.damage} · {item.photos.length} รูป
+            </Text>
+            <Group>
+              {can('SHEETS_ADD') && (
+                <Button variant="light" disabled={busy} onClick={() => open(item)}>
+                  แก้ไข
+                </Button>
+              )}
+              {can('SHEETS_TRASH') && (
+                <Button
+                  color="red"
+                  variant="subtle"
+                  disabled={busy}
+                  onClick={() => {
+                    if (
+                      window.confirm('ลบรายการเสนอจำหน่าย ' + item.number + ' จากรายการส่วนกลาง?')
+                    )
+                      void save(item);
+                  }}
+                >
+                  ลบ
+                </Button>
+              )}
+            </Group>
+          </Paper>
+        ))}
+        <Modal
+          fullScreen={mobile}
+          opened={!!draft}
+          title="ตรวจสอบรายการเสนอจำหน่าย"
+          onClose={() => {
+            if (!busy) setDraft(undefined);
+          }}
+          size="lg"
+          closeOnEscape={!busy}
+          closeOnClickOutside={false}
+          withCloseButton={!busy}
+        >
+          {draft && (
+            <Stack>
+              <SmartScan
+                key={scanSession}
+                photos={draft.photos}
+                onPhotos={(photos) => setDraft((current) => current && { ...current, photos })}
+                onPick={(field, text) => setDraft({ ...draft, [field]: text })}
+                busy={busy}
+                setBusy={setBusy}
+              />
+              <TextInput
+                required
+                label={labels.number}
+                value={draft.number}
+                onChange={(e) => setDraft({ ...draft, number: e.currentTarget.value })}
+              />
+              {duplicate && <Alert color="red">มีเลขครุภัณฑ์นี้ในรายการเสนอจำหน่ายแล้ว</Alert>}
+              {number && (
+                <Alert color={matches.length === 1 ? 'blue' : 'orange'}>
+                  {registry.isPending
+                    ? 'กำลังตรวจทะเบียน'
+                    : registry.error
+                      ? 'ตรวจทะเบียนไม่ได้ในขณะนี้ คุณยังกรอกข้อมูลและบันทึกรายการเสนอจำหน่ายได้'
+                      : matches.length
+                        ? 'พบในทะเบียน ' + matches.length + ' รายการ'
+                        : 'พบเลขใหม่นอกทะเบียน กรอกข้อมูลด้านล่างเพื่อบันทึกเป็นรายการเสนอจำหน่าย'}
+                  {matches.map((row, i) => {
+                    const name = row[headers.indexOf('ชื่ออุปกรณ์')] ?? '',
+                      location = row[headers.indexOf('ที่ตั้ง')] ?? '',
+                      serial = row[headers.indexOf('S/N')] ?? '';
+                    return (
+                      <Stack key={i} gap="xs">
+                        <Text>
+                          {name} · {location} · {serial}
+                        </Text>
+                        <Button
+                          variant="light"
+                          onClick={() =>
+                            setDraft({
+                              ...draft,
+                              name: name || draft.name,
+                              location: location || draft.location,
+                              serial: serial || draft.serial,
+                            })
+                          }
+                        >
+                          ใช้ข้อมูลทะเบียน
+                        </Button>
+                      </Stack>
+                    );
+                  })}
+                </Alert>
+              )}
+              <SimpleGrid cols={{ base: 1, sm: 2 }}>
+                {fields.slice(1).map((k) => {
+                  const props = {
+                    label: labels[k],
+                    required: !optional.includes(k),
+                    value: draft[k],
+                    onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+                      setDraft({ ...draft, [k]: e.currentTarget.value }),
+                  };
+                  return k === 'damage' || k === 'reason' ? (
+                    <Textarea key={k} {...props} maxLength={500} />
+                  ) : (
+                    <TextInput
+                      key={k}
+                      {...props}
+                      maxLength={150}
+                      type={k === 'date' ? 'date' : 'text'}
+                    />
+                  );
+                })}
+              </SimpleGrid>
+              {warning}
+              <Text size="sm">กรอกช่องที่มี * ให้ครบ และตรวจข้อมูลจากภาพก่อนยืนยัน</Text>
+              <Group>
+                {[false, true].map((again) => (
+                  <Button
+                    key={String(again)}
+                    variant={again ? 'light' : 'filled'}
+                    disabled={
+                      busy ||
+                      duplicate ||
+                      !number ||
+                      fields.some(
+                        (k) =>
+                          (!optional.includes(k) && !draft[k].trim()) ||
+                          draft[k].length > (['reason', 'damage'].includes(k) ? 500 : 150),
+                      )
+                    }
+                    onClick={() =>
+                      void save(original, { ...draft, number: draft.number.trim() }, again)
+                    }
+                  >
+                    {again ? 'บันทึกและเพิ่มถัดไป' : 'ยืนยันบันทึก'}
+                  </Button>
+                ))}
+              </Group>
+            </Stack>
+          )}
+        </Modal>
+      </Stack>
+    </Paper>
+  );
+}
