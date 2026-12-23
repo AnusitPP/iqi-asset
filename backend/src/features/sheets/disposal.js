@@ -65,7 +65,7 @@ async function read(adapter) {
 }
 
 const labelFields = ['number', 'code', 'name', 'serial', 'brand', 'model'];
-async function readAssetLabel(photos, apiKey) {
+async function readAssetLabel(photos, apiKey, setRetryAfter) {
   if (!Array.isArray(photos) || photos.length < 1 || photos.length > 6)
     fail(400, 'กรุณาเลือกภาพตั้งแต่ 1 ถึง 6 รูป');
   const parts = [];
@@ -134,13 +134,18 @@ async function readAssetLabel(photos, apiKey) {
       fail(504, 'OpenRouter ใช้เวลาเกินกำหนด ลองใหม่หรือกรอกเลขเอง');
     fail(502, 'เชื่อมต่อ OpenRouter ไม่สำเร็จ');
   }
-  if (response.status === 402)
-    fail(402, 'OpenRouter ไม่อนุญาตให้เรียกรุ่นฟรีในขณะนี้ กรุณากรอกเอง');
-  if (response.status === 429)
-    fail(
-      429,
-      'OpenRouter ถึงโควตาหรือขีดจำกัดการใช้งาน ใช้การอ่านจากรูปไม่ได้ในขณะนี้ กรุณากรอกเอง',
-    );
+  if ([402, 429].includes(response.status)) {
+    const retry = response.headers.get('retry-after');
+    const reset = Number(response.headers.get('x-ratelimit-reset'));
+    if (retry) setRetryAfter(retry);
+    else if (reset > 0) {
+      const resetAt = reset < 1e12 ? reset * 1000 : reset;
+      if (resetAt > Date.now()) setRetryAfter(String(Math.ceil((resetAt - Date.now()) / 1000)));
+    }
+    if (response.status === 402)
+      fail(402, 'OpenRouter ไม่อนุญาตให้เรียกรุ่นฟรีในขณะนี้ กรุณากรอกเอง');
+    fail(429, 'OpenRouter ถึงโควตาหรือขีดจำกัดการใช้งานในขณะนี้ กรุณากรอกเองหรือรอก่อนอ่านใหม่');
+  }
   if (!response.ok) fail(502, 'OpenRouter ไม่สามารถอ่านรูปนี้ได้ กรุณากรอกเลขเอง');
   try {
     const data = await response.json();
@@ -197,6 +202,7 @@ export function registerDisposalRoutes(app, adapter, photoStore) {
         suggestions: await readAssetLabel(
           req.body?.photos ?? (req.body?.photo === undefined ? [] : [req.body.photo]),
           openRouterKey,
+          (retryAfter) => res.set('Retry-After', retryAfter),
         ),
       });
     }),
