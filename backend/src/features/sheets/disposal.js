@@ -48,6 +48,7 @@ async function read(adapter) {
       return [
         {
           row: i + 2,
+          legacyReason: String(row[fields.indexOf('reason')] ?? ''),
           entry: {
             ...Object.fromEntries(fields.map((field, index) => [field, String(row[index] ?? '')])),
             id,
@@ -107,12 +108,13 @@ export function registerDisposalRoutes(app, adapter, photoStore) {
           return;
         }
         const values = fields.map((field) => {
+          if (field === 'reason') return current?.legacyReason ?? '';
           const value = entry[field];
           const optional = ['code', 'serial', 'brand', 'model'].includes(field);
           if (
             typeof value !== 'string' ||
             (!optional && !value.trim()) ||
-            value.length > (['reason', 'damage'].includes(field) ? 500 : 150)
+            value.length > (field === 'damage' ? 500 : 150)
           )
             fail(400, 'กรุณากรอกข้อมูลให้ครบและตรวจความยาวของข้อความ');
           return value.trim();
