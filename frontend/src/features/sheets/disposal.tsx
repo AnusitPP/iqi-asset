@@ -1,5 +1,7 @@
 import {
   Alert,
+  Autocomplete,
+  NativeSelect,
   Button,
   Group,
   Modal,
@@ -15,7 +17,7 @@ import { useState } from 'react';
 import { get } from 'idb-keyval';
 import { useMediaQuery } from '@mantine/hooks';
 import { z } from 'zod';
-import { getErrorMessage } from '@/lib/api-client';
+import { ApiError, getErrorMessage } from '@/lib/api-client';
 import { bangkokIsoDate } from '@shared/core/extensions/dates.js';
 import { useAuthSession } from '../auth/auth-provider';
 import { systemService } from '@/services/system.service';
@@ -31,6 +33,10 @@ function evidenceData(blob: Blob) {
     reader.readAsDataURL(blob);
   });
 }
+const geminiFields = z.enum(['number', 'code', 'name', 'serial', 'brand', 'model']);
+const geminiChoices = geminiFields.options.map((value) => ({ value, label: labels[value] }));
+const suggestionSchema = z.object({ field: geminiFields, text: z.string().min(1).max(150) });
+type Suggestion = z.infer<typeof suggestionSchema>;
 const optional = ['code', 'serial', 'brand', 'model'];
 const disposalPath = '/api/sheets/disposal';
 const entrySchema = z.object({
@@ -55,7 +61,7 @@ export function Disposal() {
     queryFn: async ({ signal }) =>
       api.request(
         disposalPath,
-        z.object({ entries: z.array(entrySchema), canReadNumber: z.boolean().optional() }),
+        z.object({ entries: z.array(entrySchema), canReadLabel: z.boolean().optional() }),
         { signal },
       ),
     enabled: !!user?.id,
@@ -66,12 +72,20 @@ export function Disposal() {
   });
   const [headers = [], ...rows] = registry.data?.rows ?? [];
   const items = list.data?.entries ?? [];
+  const knownNames = [...new Set(items.map((item) => item.name.trim()).filter(Boolean))].sort(
+    (a, b) => a.localeCompare(b, 'th'),
+  );
+
   const [draft, setDraft] = useState<Entry>();
   const [original, setOriginal] = useState<Entry>();
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
   const [reading, setReading] = useState<number>();
   const [readNote, setReadNote] = useState('');
+  const [suggestions, setSuggestions] = useState<
+    (Suggestion & { target: Suggestion['field']; applied?: boolean })[]
+  >([]);
+  const [geminiLimited, setGeminiLimited] = useState(false);
   const [error, setError] = useState('');
   const number = assetKey(draft?.number ?? '');
   const matches = number
@@ -86,6 +100,7 @@ export function Disposal() {
   function open(item?: Entry, local = false) {
     setError('');
     setOriginal(local ? undefined : item);
+    setSuggestions([]);
     setReadNote('');
     setDraft(
       item ?? {
@@ -166,9 +181,9 @@ export function Disposal() {
       setBusy(false);
     }
   }
-  async function readNumber(photo: string, index: number) {
-    if (busy || !draft) return;
-    const previousNumber = draft.number;
+  async function readLabel(photo: string, index: number) {
+    if (busy || !draft || geminiLimited) return;
+    setSuggestions([]);
     setBusy(true);
     setReading(index);
     setReadNote('');
@@ -182,25 +197,20 @@ export function Disposal() {
         if (!response.ok) throw new Error('โหลดรูปหลักฐานไม่ได้');
         photo = await evidenceData(await response.blob());
       }
-      const { number } = await api.request(
-        disposalPath + '/read-number',
-        z.object({ number: z.string() }),
-        {
-          method: 'POST',
-          body: { photo },
-          signal: AbortSignal.timeout(26000),
-        },
+      const { suggestions: result } = await api.request(
+        disposalPath + '/read-label',
+        z.object({ suggestions: z.array(suggestionSchema).max(6) }),
+        { method: 'POST', body: { photo }, signal: AbortSignal.timeout(26000) },
       );
-      if (!number) {
-        setReadNote('Gemini อ่านเลขครุภัณฑ์จากรูปนี้ไม่ชัด กรุณากรอกเอง');
-        return;
-      }
-      setDraft((current) =>
-        current && current.number === previousNumber ? { ...current, number } : current,
+      setSuggestions(result.map((item) => ({ ...item, target: item.field })));
+      setReadNote(
+        result.length
+          ? 'ตรวจข้อความกับป้าย แล้วเลือกช่องที่ต้องการกรอก'
+          : 'Gemini อ่านข้อมูลจากรูปนี้ไม่ชัด กรุณากรอกเอง',
       );
-      setReadNote('Gemini อ่านได้ ' + number + ' กรุณาตรวจเลขกับป้ายก่อนบันทึก');
     } catch (error) {
-      setError(getErrorMessage(error));
+      if (error instanceof ApiError && error.status === 429) setGeminiLimited(true);
+      else setError(getErrorMessage(error));
     } finally {
       setReading(undefined);
       setBusy(false);
@@ -255,10 +265,13 @@ export function Disposal() {
                 เปิดรายการจากเครื่องนี้เพื่อบันทึก {item.number}
               </Button>
             ))}
-        <TextInput
+        <Autocomplete
           label="ค้นหารายการเสนอจำหน่าย"
           value={query}
-          onChange={(e) => setQuery(e.currentTarget.value)}
+          onChange={setQuery}
+          placeholder="ค้นด้วยชื่ออุปกรณ์ เลขครุภัณฑ์ หรือข้อมูลอื่น"
+          data={knownNames}
+          limit={8}
         />
         {list.isSuccess && (
           <ReportPreview
@@ -361,17 +374,32 @@ export function Disposal() {
                 </Alert>
               )}
               <SimpleGrid cols={{ base: 1, sm: 2 }}>
-                {fields.slice(1).map((field) => (
-                  <TextInput
-                    key={field}
-                    label={labels[field]}
-                    required={!optional.includes(field)}
-                    value={draft[field]}
-                    maxLength={150}
-                    type={field === 'date' ? 'date' : 'text'}
-                    onChange={(e) => setDraft({ ...draft, [field]: e.currentTarget.value })}
-                  />
-                ))}
+                {fields
+                  .slice(1)
+                  .map((field) =>
+                    field === 'name' ? (
+                      <Autocomplete
+                        key={field}
+                        label={labels.name}
+                        required
+                        value={draft.name}
+                        maxLength={150}
+                        onChange={(name) => setDraft({ ...draft, name })}
+                        data={knownNames}
+                        limit={8}
+                      />
+                    ) : (
+                      <TextInput
+                        key={field}
+                        label={labels[field]}
+                        required={!optional.includes(field)}
+                        value={draft[field]}
+                        maxLength={150}
+                        type={field === 'date' ? 'date' : 'text'}
+                        onChange={(e) => setDraft({ ...draft, [field]: e.currentTarget.value })}
+                      />
+                    ),
+                  )}
               </SimpleGrid>
               <Group>
                 <FileButton
@@ -407,15 +435,15 @@ export function Disposal() {
                     height={64}
                     style={{ objectFit: 'contain' }}
                   />
-                  {list.data?.canReadNumber && (
+                  {list.data?.canReadLabel && (
                     <Button
                       size="compact-sm"
                       variant="light"
-                      disabled={busy}
+                      disabled={busy || geminiLimited}
                       loading={reading === index}
-                      onClick={() => void readNumber(photo, index)}
+                      onClick={() => void readLabel(photo, index)}
                     >
-                      อ่านเลขด้วย Gemini
+                      อ่านข้อความด้วย Gemini
                     </Button>
                   )}
                   <Button
@@ -430,11 +458,57 @@ export function Disposal() {
                   </Button>
                 </Group>
               ))}
-              {list.data?.canReadNumber && draft.photos.length > 0 && (
+              {list.data?.canReadLabel && draft.photos.length > 0 && (
                 <Text size="sm" c="dimmed">
-                  เมื่อกดอ่านเลข รูปที่เลือกจะถูกส่งไปประมวลผลที่ Google
+                  เมื่อกดอ่านข้อความ รูปที่เลือกจะถูกส่งไปประมวลผลที่ Google
                 </Text>
               )}
+              {geminiLimited && (
+                <Alert color="orange" role="alert" title="Gemini ใช้งานไม่ได้ในขณะนี้">
+                  โควตาหรือขีดจำกัดการใช้งาน Gemini เต็มแล้ว กรุณากรอกข้อมูลเอง
+                  ระบบจะไม่เรียกซ้ำหรือเปลี่ยนเป็นแบบเสียเงิน
+                </Alert>
+              )}
+              {suggestions.map((item, index) => (
+                <Paper key={item.field} withBorder p="xs">
+                  <Stack gap="xs">
+                    <Text size="sm" fw={600}>
+                      {labels[item.field]} · {item.text}
+                    </Text>
+                    <Group align="end" grow>
+                      <NativeSelect
+                        label={'ใส่ข้อความลงช่อง (' + labels[item.field] + ')'}
+                        value={item.target}
+                        data={geminiChoices}
+                        onChange={(e) => {
+                          const target = geminiFields.parse(e.currentTarget.value);
+                          setSuggestions((current) =>
+                            current.map((entry, i) =>
+                              i === index ? { ...entry, target, applied: false } : entry,
+                            ),
+                          );
+                        }}
+                      />
+                      <Button
+                        variant="light"
+                        disabled={item.applied}
+                        onClick={() => {
+                          setDraft(
+                            (current) => current && { ...current, [item.target]: item.text },
+                          );
+                          setSuggestions((current) =>
+                            current.map((entry, i) =>
+                              i === index ? { ...entry, applied: true } : entry,
+                            ),
+                          );
+                        }}
+                      >
+                        {item.applied ? 'ใส่แล้ว' : 'ใส่ข้อความ'}
+                      </Button>
+                    </Group>
+                  </Stack>
+                </Paper>
+              ))}
               {readNote && (
                 <Text role="status" size="sm">
                   {readNote}
