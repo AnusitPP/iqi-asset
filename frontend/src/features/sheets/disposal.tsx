@@ -23,6 +23,7 @@ import { bangkokIsoDate } from '@shared/core/extensions/dates.js';
 import { useAuthSession } from '../auth/auth-provider';
 import { systemService } from '@/services/system.service';
 import { ReportPreview } from './report-preview';
+import { DisposalCamera } from './disposal-camera';
 import { preparePhotoForUpload, validatePhotoUploadSelection } from '../photos/photo-utils';
 import { assetKey, fields, labels, reportHeaders, reportRow, type Entry } from './disposal-report';
 
@@ -83,7 +84,8 @@ export function Disposal() {
   const [busy, setBusy] = useState(false);
   const [reading, setReading] = useState(false);
   const [excludedPhotos, setExcludedPhotos] = useState<number[]>([]);
-  const resetCamera = useRef<() => void>(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [numberUnspecified, setNumberUnspecified] = useState(false);
   const resetGallery = useRef<() => void>(null);
   const selectedPhotos = draft?.photos.filter((_, index) => !excludedPhotos.includes(index)) ?? [];
   const [readNote, setReadNote] = useState('');
@@ -92,19 +94,23 @@ export function Disposal() {
   >([]);
   const [geminiLimited, setGeminiLimited] = useState(false);
   const [error, setError] = useState('');
-  const number = assetKey(draft?.number ?? '');
+  const number = numberUnspecified ? '' : assetKey(draft?.number ?? '');
   const matches = number
     ? rows.filter((row) => assetKey(row[headers.indexOf('เลขครุภัณฑ์')] ?? '') === number)
     : [];
-  const duplicate = items.some(
-    (item) => item.number !== original?.number && assetKey(item.number) === number,
-  );
+  const duplicate =
+    Boolean(number) &&
+    items.some(
+      (item) => (!original || item.id !== original.id) && assetKey(item.number) === number,
+    );
   const visible = items.filter((item) =>
     fields.some((k) => assetKey(item[k]).includes(assetKey(query))),
   );
   function open(item?: Entry, local = false) {
     setError('');
     setOriginal(local ? undefined : item);
+    setNumberUnspecified(Boolean(item && !item.number.trim()));
+    setCameraOpen(false);
     setSuggestions([]);
     setExcludedPhotos([]);
     setReadNote('');
@@ -124,7 +130,11 @@ export function Disposal() {
       },
     );
   }
-  async function save(previous?: Entry, next?: Entry, again = false) {
+  async function save(
+    previous?: Entry,
+    next?: Entry & { numberUnspecified?: boolean },
+    again = false,
+  ) {
     if (!user?.id || busy) return;
     setBusy(true);
     setError('');
@@ -184,7 +194,6 @@ export function Disposal() {
     } catch (error) {
       setError(getErrorMessage(error));
     } finally {
-      resetCamera.current?.();
       resetGallery.current?.();
       setBusy(false);
     }
@@ -314,7 +323,9 @@ export function Disposal() {
                         onClick={() => {
                           if (
                             window.confirm(
-                              'ลบรายการเสนอจำหน่าย ' + item.number + ' จากรายการส่วนกลาง?',
+                              'ลบรายการเสนอจำหน่าย ' +
+                                (item.number || item.name) +
+                                ' จากรายการส่วนกลาง?',
                             )
                           )
                             void save(item);
@@ -332,270 +343,326 @@ export function Disposal() {
         <Modal
           fullScreen={mobile}
           opened={!!draft}
-          title="ตรวจสอบรายการเสนอจำหน่าย"
+          title={cameraOpen ? 'ถ่ายรูปหลักฐาน' : 'ตรวจสอบรายการเสนอจำหน่าย'}
+          styles={
+            mobile
+              ? {
+                  content: { height: '100dvh', display: 'flex', flexDirection: 'column' },
+                  body: {
+                    minHeight: 0,
+                    flex: 1,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    overflow: 'hidden',
+                  },
+                }
+              : undefined
+          }
           onClose={() => {
-            if (!busy) setDraft(undefined);
+            if (!busy) {
+              if (cameraOpen) setCameraOpen(false);
+              else setDraft(undefined);
+            }
           }}
           size="lg"
           closeOnEscape={!busy}
           closeOnClickOutside={false}
           withCloseButton={!busy}
         >
-          {draft && (
-            <Stack>
-              <Stack gap="xs">
-                <Text fw={600}>รูปหลักฐาน ({draft.photos.length}/6)</Text>
-                <SimpleGrid cols={mobile ? 1 : 2} spacing="xs">
-                  <FileButton
-                    resetRef={resetCamera}
-                    accept="image/*"
-                    capture="environment"
-                    onChange={(file) => addPhotos(file ? [file] : [])}
-                  >
-                    {(props) => (
-                      <Button
-                        {...props}
-                        size={mobile ? 'md' : 'sm'}
-                        variant="light"
-                        disabled={busy || draft.photos.length >= 6}
+          {draft &&
+            (cameraOpen ? (
+              <Stack gap="xs" flex={1} mih={0}>
+                <DisposalCamera
+                  count={draft.photos.length}
+                  busy={busy}
+                  onCapture={(file) => addPhotos([file])}
+                  onDone={() => setCameraOpen(false)}
+                />
+                {warning}
+              </Stack>
+            ) : (
+              <Stack flex={1} mih={0}>
+                <Stack gap="md" flex={1} mih={0} style={mobile ? { overflowY: 'auto' } : undefined}>
+                  <Stack gap="xs">
+                    <Text fw={600}>รูปหลักฐาน ({draft.photos.length}/6)</Text>
+                    <SimpleGrid cols={mobile ? 1 : 2} spacing="xs">
+                      {!mobile && (
+                        <Button
+                          variant="light"
+                          disabled={busy || draft.photos.length >= 6}
+                          onClick={() => setCameraOpen(true)}
+                        >
+                          เปิดกล้อง
+                        </Button>
+                      )}
+                      <FileButton
+                        resetRef={resetGallery}
+                        accept="image/*"
+                        multiple
+                        onChange={addPhotos}
                       >
-                        {draft.photos.length ? 'ถ่ายอีกภาพ' : 'ถ่ายรูปหลักฐาน'}
-                      </Button>
+                        {(props) => (
+                          <Button
+                            {...props}
+                            size={mobile ? 'md' : 'sm'}
+                            variant="default"
+                            disabled={busy || draft.photos.length >= 6}
+                          >
+                            แนบรูปจากเครื่อง
+                          </Button>
+                        )}
+                      </FileButton>
+                    </SimpleGrid>
+                    <SimpleGrid cols={{ base: 2, sm: 3 }} spacing="xs">
+                      {draft.photos.map((photo, index) => (
+                        <Paper key={index} p="xs" withBorder>
+                          <Stack gap="xs">
+                            <img
+                              src={photo}
+                              alt={'รูปหลักฐาน ' + (index + 1)}
+                              style={{ width: '100%', height: 112, objectFit: 'contain' }}
+                            />
+                            {list.data?.canReadLabel && (
+                              <Checkbox
+                                label={'อ่านรูป ' + (index + 1)}
+                                disabled={busy || geminiLimited}
+                                checked={!excludedPhotos.includes(index)}
+                                onChange={(event) => {
+                                  const checked = event.currentTarget.checked;
+                                  setExcludedPhotos((current) =>
+                                    checked
+                                      ? current.filter((i) => i !== index)
+                                      : [...current, index],
+                                  );
+                                }}
+                              />
+                            )}
+                            <Button
+                              color="red"
+                              size="xs"
+                              variant="subtle"
+                              disabled={busy}
+                              onClick={() => {
+                                setDraft(
+                                  (current) =>
+                                    current && {
+                                      ...current,
+                                      photos: current.photos.filter((_, i) => i !== index),
+                                    },
+                                );
+                                setExcludedPhotos((current) =>
+                                  current
+                                    .filter((i) => i !== index)
+                                    .map((i) => (i > index ? i - 1 : i)),
+                                );
+                              }}
+                            >
+                              ลบรูป {index + 1}
+                            </Button>
+                          </Stack>
+                        </Paper>
+                      ))}
+                    </SimpleGrid>
+                    {list.data?.canReadLabel && draft.photos.length > 0 && (
+                      <>
+                        <Button
+                          fullWidth={mobile}
+                          size={mobile ? 'md' : 'sm'}
+                          variant="light"
+                          disabled={busy || geminiLimited || !selectedPhotos.length}
+                          loading={reading}
+                          onClick={() => void readLabel()}
+                        >
+                          อ่านข้อความด้วย Gemini ({selectedPhotos.length} รูป)
+                        </Button>
+                        <Text size="sm" c="dimmed">
+                          เลือกเฉพาะรูปของครุภัณฑ์ชิ้นเดียว รูปที่เลือกจะส่งให้ Google
+                          อ่านพร้อมกันในคำขอเดียว
+                        </Text>
+                      </>
                     )}
-                  </FileButton>
-                  <FileButton
-                    resetRef={resetGallery}
-                    accept="image/*"
-                    multiple
-                    onChange={addPhotos}
-                  >
-                    {(props) => (
-                      <Button
-                        {...props}
-                        size={mobile ? 'md' : 'sm'}
-                        variant="default"
-                        disabled={busy || draft.photos.length >= 6}
-                      >
-                        แนบรูปจากเครื่อง
-                      </Button>
-                    )}
-                  </FileButton>
-                </SimpleGrid>
-                <SimpleGrid cols={{ base: 2, sm: 3 }} spacing="xs">
-                  {draft.photos.map((photo, index) => (
-                    <Paper key={index} p="xs" withBorder>
+                  </Stack>
+                  {geminiLimited && (
+                    <Alert color="orange" role="alert" title="Gemini ใช้งานไม่ได้ในขณะนี้">
+                      โควตาหรือขีดจำกัดการใช้งาน Gemini เต็มแล้ว กรุณากรอกข้อมูลเอง
+                      ระบบจะไม่เรียกซ้ำหรือเปลี่ยนเป็นแบบเสียเงิน
+                    </Alert>
+                  )}
+                  {suggestions.map((item, index) => (
+                    <Paper key={item.field} withBorder p="xs">
                       <Stack gap="xs">
-                        <img
-                          src={photo}
-                          alt={'รูปหลักฐาน ' + (index + 1)}
-                          style={{ width: '100%', height: 112, objectFit: 'contain' }}
-                        />
-                        {list.data?.canReadLabel && (
-                          <Checkbox
-                            label={'อ่านรูป ' + (index + 1)}
-                            disabled={busy || geminiLimited}
-                            checked={!excludedPhotos.includes(index)}
-                            onChange={(event) => {
-                              const checked = event.currentTarget.checked;
-                              setExcludedPhotos((current) =>
-                                checked ? current.filter((i) => i !== index) : [...current, index],
+                        <Text size="sm" fw={600}>
+                          {labels[item.field]} · {item.text}
+                        </Text>
+                        <SimpleGrid cols={mobile ? 1 : 2} spacing="xs">
+                          <NativeSelect
+                            label={'ใส่ข้อความลงช่อง (' + labels[item.field] + ')'}
+                            value={item.target}
+                            data={geminiChoices}
+                            onChange={(e) => {
+                              const target = geminiFields.parse(e.currentTarget.value);
+                              setSuggestions((current) =>
+                                current.map((entry, i) =>
+                                  i === index ? { ...entry, target, applied: false } : entry,
+                                ),
                               );
                             }}
                           />
-                        )}
-                        <Button
-                          color="red"
-                          size="xs"
-                          variant="subtle"
-                          disabled={busy}
-                          onClick={() => {
-                            setDraft(
-                              (current) =>
-                                current && {
-                                  ...current,
-                                  photos: current.photos.filter((_, i) => i !== index),
-                                },
-                            );
-                            setExcludedPhotos((current) =>
-                              current
-                                .filter((i) => i !== index)
-                                .map((i) => (i > index ? i - 1 : i)),
-                            );
-                          }}
-                        >
-                          ลบรูป {index + 1}
-                        </Button>
+                          <Button
+                            variant="light"
+                            disabled={item.applied}
+                            onClick={() => {
+                              if (item.target === 'number') setNumberUnspecified(false);
+                              setDraft(
+                                (current) => current && { ...current, [item.target]: item.text },
+                              );
+                              setSuggestions((current) =>
+                                current.map((entry, i) =>
+                                  i === index ? { ...entry, applied: true } : entry,
+                                ),
+                              );
+                            }}
+                          >
+                            {item.applied ? 'ใส่แล้ว' : 'ใส่ข้อความ'}
+                          </Button>
+                        </SimpleGrid>
                       </Stack>
                     </Paper>
                   ))}
-                </SimpleGrid>
-                {list.data?.canReadLabel && draft.photos.length > 0 && (
-                  <>
-                    <Button
-                      fullWidth={mobile}
-                      size={mobile ? 'md' : 'sm'}
-                      variant="light"
-                      disabled={busy || geminiLimited || !selectedPhotos.length}
-                      loading={reading}
-                      onClick={() => void readLabel()}
-                    >
-                      อ่านข้อความด้วย Gemini ({selectedPhotos.length} รูป)
-                    </Button>
-                    <Text size="sm" c="dimmed">
-                      เลือกเฉพาะรูปของครุภัณฑ์ชิ้นเดียว รูปที่เลือกจะส่งให้ Google
-                      อ่านพร้อมกันในคำขอเดียว
+                  {readNote && (
+                    <Text role="status" size="sm">
+                      {readNote}
                     </Text>
-                  </>
-                )}
-              </Stack>
-              {geminiLimited && (
-                <Alert color="orange" role="alert" title="Gemini ใช้งานไม่ได้ในขณะนี้">
-                  โควตาหรือขีดจำกัดการใช้งาน Gemini เต็มแล้ว กรุณากรอกข้อมูลเอง
-                  ระบบจะไม่เรียกซ้ำหรือเปลี่ยนเป็นแบบเสียเงิน
-                </Alert>
-              )}
-              {suggestions.map((item, index) => (
-                <Paper key={item.field} withBorder p="xs">
-                  <Stack gap="xs">
-                    <Text size="sm" fw={600}>
-                      {labels[item.field]} · {item.text}
-                    </Text>
-                    <SimpleGrid cols={mobile ? 1 : 2} spacing="xs">
-                      <NativeSelect
-                        label={'ใส่ข้อความลงช่อง (' + labels[item.field] + ')'}
-                        value={item.target}
-                        data={geminiChoices}
-                        onChange={(e) => {
-                          const target = geminiFields.parse(e.currentTarget.value);
-                          setSuggestions((current) =>
-                            current.map((entry, i) =>
-                              i === index ? { ...entry, target, applied: false } : entry,
-                            ),
-                          );
-                        }}
-                      />
-                      <Button
-                        variant="light"
-                        disabled={item.applied}
-                        onClick={() => {
-                          setDraft(
-                            (current) => current && { ...current, [item.target]: item.text },
-                          );
-                          setSuggestions((current) =>
-                            current.map((entry, i) =>
-                              i === index ? { ...entry, applied: true } : entry,
-                            ),
-                          );
-                        }}
-                      >
-                        {item.applied ? 'ใส่แล้ว' : 'ใส่ข้อความ'}
-                      </Button>
-                    </SimpleGrid>
-                  </Stack>
-                </Paper>
-              ))}
-              {readNote && (
-                <Text role="status" size="sm">
-                  {readNote}
-                </Text>
-              )}
-              <TextInput
-                required
-                label={labels.number}
-                value={draft.number}
-                onChange={(e) => setDraft({ ...draft, number: e.currentTarget.value })}
-              />
-              {duplicate && <Alert color="red">มีเลขครุภัณฑ์นี้ในรายการเสนอจำหน่ายแล้ว</Alert>}
-              {number && (
-                <Alert color={matches.length === 1 ? 'blue' : 'orange'}>
-                  {registry.isPending
-                    ? 'กำลังตรวจทะเบียน'
-                    : registry.error
-                      ? 'ตรวจทะเบียนไม่ได้ในขณะนี้ คุณยังกรอกข้อมูลและบันทึกรายการเสนอจำหน่ายได้'
-                      : matches.length
-                        ? 'พบในทะเบียน ' + matches.length + ' รายการ'
-                        : 'พบเลขใหม่นอกทะเบียน กรอกข้อมูลด้านล่างเพื่อบันทึกเป็นรายการเสนอจำหน่าย'}
-                  {matches.map((row, i) => {
-                    const name = row[headers.indexOf('ชื่ออุปกรณ์')] ?? '',
-                      location = row[headers.indexOf('ที่ตั้ง')] ?? '',
-                      serial = row[headers.indexOf('S/N')] ?? '';
-                    return (
-                      <Stack key={i} gap="xs">
-                        <Text>
-                          {name} · {location} · {serial}
-                        </Text>
-                        <Button
-                          variant="light"
-                          onClick={() =>
-                            setDraft({
-                              ...draft,
-                              name: name || draft.name,
-                              location: location || draft.location,
-                              serial: serial || draft.serial,
-                            })
-                          }
-                        >
-                          ใช้ข้อมูลทะเบียน
-                        </Button>
-                      </Stack>
-                    );
-                  })}
-                </Alert>
-              )}
-              <SimpleGrid cols={{ base: 1, sm: 2 }}>
-                {fields
-                  .slice(1)
-                  .map((field) =>
-                    field === 'name' ? (
-                      <Autocomplete
-                        key={field}
-                        label={labels.name}
-                        required
-                        value={draft.name}
-                        maxLength={150}
-                        onChange={(name) => setDraft({ ...draft, name })}
-                        comboboxProps={{ withinPortal: false }}
-                        data={knownNames}
-                        limit={8}
-                      />
-                    ) : (
-                      <TextInput
-                        key={field}
-                        label={labels[field]}
-                        required={!optional.includes(field)}
-                        value={draft[field]}
-                        maxLength={150}
-                        type={field === 'date' ? 'date' : 'text'}
-                        onChange={(e) => setDraft({ ...draft, [field]: e.currentTarget.value })}
-                      />
-                    ),
                   )}
-              </SimpleGrid>
-              {warning}
-              <Text size="sm">กรอกช่องที่มี * ให้ครบก่อนยืนยัน</Text>
-              <SimpleGrid cols={mobile ? 1 : 2} spacing="xs">
-                {[false, true].map((again) => (
-                  <Button
-                    key={String(again)}
-                    variant={again ? 'light' : 'filled'}
-                    disabled={
-                      busy ||
-                      duplicate ||
-                      !number ||
-                      fields.some(
-                        (k) => (!optional.includes(k) && !draft[k].trim()) || draft[k].length > 150,
-                      )
-                    }
-                    onClick={() =>
-                      void save(original, { ...draft, number: draft.number.trim() }, again)
-                    }
-                  >
-                    {again ? 'บันทึกและเพิ่มถัดไป' : 'ยืนยันบันทึก'}
-                  </Button>
-                ))}
-              </SimpleGrid>
-            </Stack>
-          )}
+                  <Checkbox
+                    label="ไม่ได้ระบุเลขครุภัณฑ์"
+                    checked={numberUnspecified}
+                    onChange={(e) => setNumberUnspecified(e.currentTarget.checked)}
+                  />
+                  <TextInput
+                    required={!numberUnspecified}
+                    disabled={numberUnspecified}
+                    label={labels.number}
+                    value={numberUnspecified ? '' : draft.number}
+                    onChange={(e) => setDraft({ ...draft, number: e.currentTarget.value })}
+                  />
+                  {duplicate && <Alert color="red">มีเลขครุภัณฑ์นี้ในรายการเสนอจำหน่ายแล้ว</Alert>}
+                  {number && (
+                    <Alert color={matches.length === 1 ? 'blue' : 'orange'}>
+                      {registry.isPending
+                        ? 'กำลังตรวจทะเบียน'
+                        : registry.error
+                          ? 'ตรวจทะเบียนไม่ได้ในขณะนี้ คุณยังกรอกข้อมูลและบันทึกรายการเสนอจำหน่ายได้'
+                          : matches.length
+                            ? 'พบในทะเบียน ' + matches.length + ' รายการ'
+                            : 'พบเลขใหม่นอกทะเบียน กรอกข้อมูลด้านล่างเพื่อบันทึกเป็นรายการเสนอจำหน่าย'}
+                      {matches.map((row, i) => {
+                        const name = row[headers.indexOf('ชื่ออุปกรณ์')] ?? '',
+                          location = row[headers.indexOf('ที่ตั้ง')] ?? '',
+                          serial = row[headers.indexOf('S/N')] ?? '';
+                        return (
+                          <Stack key={i} gap="xs">
+                            <Text>
+                              {name} · {location} · {serial}
+                            </Text>
+                            <Button
+                              variant="light"
+                              onClick={() =>
+                                setDraft({
+                                  ...draft,
+                                  name: name || draft.name,
+                                  location: location || draft.location,
+                                  serial: serial || draft.serial,
+                                })
+                              }
+                            >
+                              ใช้ข้อมูลทะเบียน
+                            </Button>
+                          </Stack>
+                        );
+                      })}
+                    </Alert>
+                  )}
+                  <SimpleGrid cols={{ base: 1, sm: 2 }}>
+                    {fields
+                      .slice(1)
+                      .map((field) =>
+                        field === 'name' ? (
+                          <Autocomplete
+                            key={field}
+                            label={labels.name}
+                            required
+                            value={draft.name}
+                            maxLength={150}
+                            onChange={(name) => setDraft({ ...draft, name })}
+                            comboboxProps={{ withinPortal: false }}
+                            data={knownNames}
+                            limit={8}
+                          />
+                        ) : (
+                          <TextInput
+                            key={field}
+                            label={labels[field]}
+                            required={!optional.includes(field)}
+                            value={draft[field]}
+                            maxLength={150}
+                            type={field === 'date' ? 'date' : 'text'}
+                            onChange={(e) => setDraft({ ...draft, [field]: e.currentTarget.value })}
+                          />
+                        ),
+                      )}
+                  </SimpleGrid>
+                  {warning}
+                  <Text size="sm">กรอกช่องที่มี * ให้ครบก่อนยืนยัน</Text>
+                </Stack>
+                <SimpleGrid
+                  cols={mobile ? 1 : 2}
+                  spacing="xs"
+                  pb={mobile ? 'env(safe-area-inset-bottom)' : undefined}
+                >
+                  {mobile && (
+                    <Button
+                      size="md"
+                      variant="light"
+                      disabled={busy || draft.photos.length >= 6}
+                      onClick={() => setCameraOpen(true)}
+                    >
+                      เปิดกล้อง
+                    </Button>
+                  )}
+                  {[false, true].map((again) => (
+                    <Button
+                      key={String(again)}
+                      size={mobile ? 'md' : 'sm'}
+                      variant={again ? 'light' : 'filled'}
+                      disabled={
+                        busy ||
+                        duplicate ||
+                        (!number && !numberUnspecified) ||
+                        fields.some(
+                          (k) =>
+                            (k !== 'number' || !numberUnspecified) &&
+                            ((!optional.includes(k) && !draft[k].trim()) || draft[k].length > 150),
+                        )
+                      }
+                      onClick={() =>
+                        void save(
+                          original,
+                          {
+                            ...draft,
+                            number: numberUnspecified ? '' : draft.number.trim(),
+                            numberUnspecified,
+                          },
+                          again,
+                        )
+                      }
+                    >
+                      {again ? 'บันทึกและเพิ่มถัดไป' : 'ยืนยันบันทึก'}
+                    </Button>
+                  ))}
+                </SimpleGrid>
+              </Stack>
+            ))}
         </Modal>
       </Stack>
     </Paper>

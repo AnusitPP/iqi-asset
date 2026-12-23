@@ -133,12 +133,33 @@ it('saves manual disposal rows and exports through the shared A4 PDF', async () 
   await user.click(screen.getByText('ยืนยันบันทึก'));
   await within(screen.getByRole('table', { name: 'ตารางรายการครุภัณฑ์' })).findByText('NEW-003');
   expect(rows.find((row) => row.number === 'NEW-003')?.location).toBe('IQI');
+  await user.click(screen.getByRole('button', { name: 'เพิ่มรายการเสนอจำหน่าย' }));
+  for (const name of ['รายการไม่ติดป้าย 1', 'รายการไม่ติดป้าย 2']) {
+    await user.type(screen.getByLabelText(/^ชื่อครุภัณฑ์/, { selector: 'input' }), name);
+    expect(screen.getByRole('button', { name: 'บันทึกและเพิ่มถัดไป' })).toHaveProperty(
+      'disabled',
+      true,
+    );
+    await user.click(screen.getByRole('checkbox', { name: 'ไม่ได้ระบุเลขครุภัณฑ์' }));
+    expect(screen.getByLabelText(/^เลขครุภัณฑ์/)).toHaveProperty('disabled', true);
+    await user.click(screen.getByRole('button', { name: 'บันทึกและเพิ่มถัดไป' }));
+    await waitFor(() =>
+      expect(rows.some((row) => row.name === name && row.number === '')).toBe(true),
+    );
+    await waitFor(() =>
+      expect(screen.getByLabelText(/^ชื่อครุภัณฑ์/, { selector: 'input' })).toHaveProperty(
+        'value',
+        '',
+      ),
+    );
+  }
+  await user.keyboard('{Escape}');
   expect(screen.queryByRole('button', { name: 'Excel' })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'เลือกข้อมูลสำหรับ PDF A4' }));
   await user.click(screen.getByRole('button', { name: 'ดาวน์โหลด PDF A4' }));
   await waitFor(() => expect(pdf.save).toHaveBeenCalledWith('รายงานครุภัณฑ์ ปี 70.pdf'));
   expect(pdf.create).toHaveBeenCalledWith(expect.objectContaining({ format: 'a4' }));
-});
+}, 12000);
 
 it('lets the user choose where to put recognized text and stops on Gemini quota errors', async () => {
   rows = [];
@@ -153,15 +174,13 @@ it('lets the user choose where to put recognized text and stops on Gemini quota 
   await screen.findByRole('table', { name: 'ตารางรายการครุภัณฑ์' });
   await user.click(screen.getByRole('button', { name: 'เพิ่มรายการเสนอจำหน่าย' }));
   const dialog = screen.getByRole('dialog');
-  const [camera, gallery] = dialog.querySelectorAll<HTMLInputElement>('input[type=file]');
-  const first = new File(['fake jpeg photo 1'], 'label-front.jpg', { type: 'image/jpeg' });
-  await user.upload(camera!, first);
-  await screen.findByRole('button', { name: 'ถ่ายอีกภาพ' });
-  await user.upload(camera!, first);
-  await screen.findByAltText('รูปหลักฐาน 2');
-  await user.upload(gallery!, [
-    new File(['fake jpeg photo 3'], 'label-side.jpg', { type: 'image/jpeg' }),
-  ]);
+  const gallery = dialog.querySelector<HTMLInputElement>('input[type=file]')!;
+  await user.upload(
+    gallery,
+    [1, 2, 3].map(
+      (i) => new File(['fake jpeg ' + i], 'label-' + i + '.jpg', { type: 'image/jpeg' }),
+    ),
+  );
   await user.click(await screen.findByRole('checkbox', { name: 'อ่านรูป 3' }));
   const readButton = await screen.findByRole('button', { name: 'อ่านข้อความด้วย Gemini (2 รูป)' });
   await user.click(readButton);

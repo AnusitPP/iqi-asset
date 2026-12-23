@@ -208,16 +208,20 @@ export function registerDisposalRoutes(app, adapter, photoStore) {
         const values = fields.map((field) => {
           if (field === 'reason' || field === 'damage') return current?.legacyNotes[field] ?? '';
           const value = entry[field];
-          const optional = ['code', 'serial', 'brand', 'model'].includes(field);
+          const optional =
+            ['code', 'serial', 'brand', 'model'].includes(field) ||
+            (field === 'number' && entry.numberUnspecified === true);
           if (typeof value !== 'string' || (!optional && !value.trim()) || value.length > 150)
             fail(400, 'กรุณากรอกข้อมูลให้ครบและตรวจความยาวของข้อความ');
           return value.trim();
         });
         if (!/^\d{4}-\d{2}-\d{2}$/.test(entry.date)) fail(400, 'วันที่ตรวจไม่ถูกต้อง');
+        const number = assetKey(entry.number);
+        if (!number && entry.numberUnspecified !== true)
+          fail(400, 'กรุณาระบุเลขครุภัณฑ์หรือติ๊กไม่ได้ระบุเลข');
         if (
-          entries.some(
-            (item) => item !== current && assetKey(item.entry.number) === assetKey(entry.number),
-          )
+          number &&
+          entries.some((item) => item !== current && assetKey(item.entry.number) === number)
         )
           fail(409, 'มีเลขครุภัณฑ์นี้ในรายการเสนอจำหน่ายแล้ว');
         if (!Array.isArray(entry.photos) || entry.photos.length > 6)
