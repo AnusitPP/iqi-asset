@@ -1,4 +1,5 @@
 import {
+  ActionIcon,
   Alert,
   Autocomplete,
   NativeSelect,
@@ -14,8 +15,9 @@ import {
   FileButton,
 } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { get } from 'idb-keyval';
+import { Camera } from 'lucide-react';
 import { useMediaQuery } from '@mantine/hooks';
 import { z } from 'zod';
 import { ApiError, getErrorMessage } from '@/lib/api-client';
@@ -85,6 +87,16 @@ export function Disposal() {
   const [reading, setReading] = useState(false);
   const [excludedPhotos, setExcludedPhotos] = useState<number[]>([]);
   const [cameraOpen, setCameraOpen] = useState(false);
+  const [cameraStream, setCameraStream] = useState<MediaStream>();
+  const [cameraError, setCameraError] = useState('');
+  const camera = useRef<{ stream?: MediaStream } | null>(null);
+  useEffect(
+    () => () => {
+      camera.current?.stream?.getTracks().forEach((track) => track.stop());
+      camera.current = null;
+    },
+    [],
+  );
   const [numberUnspecified, setNumberUnspecified] = useState(false);
   const resetGallery = useRef<() => void>(null);
   const selectedPhotos = draft?.photos.filter((_, index) => !excludedPhotos.includes(index)) ?? [];
@@ -106,11 +118,53 @@ export function Disposal() {
   const visible = items.filter((item) =>
     fields.some((k) => assetKey(item[k]).includes(assetKey(query))),
   );
+  function closeCamera() {
+    camera.current?.stream?.getTracks().forEach((track) => track.stop());
+    camera.current = null;
+    setCameraOpen(false);
+    setCameraStream(undefined);
+  }
+  async function requestCamera() {
+    if (camera.current) return;
+    const request: { stream?: MediaStream } = {};
+    camera.current = request;
+    setCameraError('');
+    setCameraOpen(true);
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setCameraError(
+          'เปิดกล้องในหน้าเว็บไม่ได้ ลองเปิดลิงก์ Dev โดยตรงใน Safari หรือใช้กล้องของเครื่อง',
+        );
+        return;
+      }
+      // Request access from the tap on the camera icon.
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1600 } },
+      });
+      if (camera.current !== request) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      request.stream = stream;
+      setCameraStream(stream);
+    } catch (error) {
+      if (camera.current !== request) return;
+      const name = error && typeof error === 'object' && 'name' in error ? error.name : '';
+      setCameraError(
+        name === 'NotAllowedError'
+          ? 'เว็บไซต์ยังไม่ได้รับสิทธิ์ใช้กล้อง ใน Safari ให้แตะเมนูข้างแถบที่อยู่ → การตั้งค่าเว็บไซต์ → กล้อง → อนุญาต แล้วกลับมาแตะไอคอนอีกครั้ง'
+          : name === 'NotReadableError'
+            ? 'เปิดกล้องไม่ได้ ลองปิดแอปอื่นที่กำลังใช้กล้องแล้วลองอีกครั้ง'
+            : 'เบราว์เซอร์เปิดกล้องในหน้าเว็บไม่ได้ ลองถ่ายด้วยกล้องของเครื่องหรือแนบรูป',
+      );
+    }
+  }
   function open(item?: Entry, local = false) {
     setError('');
     setOriginal(local ? undefined : item);
     setNumberUnspecified(Boolean(item && !item.number.trim()));
-    setCameraOpen(false);
+    closeCamera();
     setSuggestions([]);
     setExcludedPhotos([]);
     setReadNote('');
@@ -238,6 +292,18 @@ export function Disposal() {
       setBusy(false);
     }
   }
+  const cameraButton = (
+    <ActionIcon
+      size={44}
+      variant="light"
+      aria-label="เปิดกล้อง"
+      title="เปิดกล้อง"
+      disabled={busy || !draft || draft.photos.length >= 6}
+      onClick={() => void requestCamera()}
+    >
+      <Camera size={20} aria-hidden="true" />
+    </ActionIcon>
+  );
   const warning = error && (
     <Alert color="red" role="alert">
       {error}
@@ -360,7 +426,7 @@ export function Disposal() {
           }
           onClose={() => {
             if (!busy) {
-              if (cameraOpen) setCameraOpen(false);
+              if (cameraOpen) closeCamera();
               else setDraft(undefined);
             }
           }}
@@ -373,10 +439,12 @@ export function Disposal() {
             (cameraOpen ? (
               <Stack gap="xs" flex={1} mih={0}>
                 <DisposalCamera
+                  stream={cameraStream}
+                  permissionError={cameraError}
                   count={draft.photos.length}
                   busy={busy}
                   onCapture={(file) => addPhotos([file])}
-                  onDone={() => setCameraOpen(false)}
+                  onDone={closeCamera}
                 />
                 {warning}
               </Stack>
@@ -386,15 +454,7 @@ export function Disposal() {
                   <Stack gap="xs">
                     <Text fw={600}>รูปหลักฐาน ({draft.photos.length}/6)</Text>
                     <SimpleGrid cols={mobile ? 1 : 2} spacing="xs">
-                      {!mobile && (
-                        <Button
-                          variant="light"
-                          disabled={busy || draft.photos.length >= 6}
-                          onClick={() => setCameraOpen(true)}
-                        >
-                          เปิดกล้อง
-                        </Button>
-                      )}
+                      {!mobile && cameraButton}
                       <FileButton
                         resetRef={resetGallery}
                         accept="image/*"
@@ -615,52 +675,46 @@ export function Disposal() {
                   {warning}
                   <Text size="sm">กรอกช่องที่มี * ให้ครบก่อนยืนยัน</Text>
                 </Stack>
-                <SimpleGrid
-                  cols={mobile ? 1 : 2}
-                  spacing="xs"
+                <Group
+                  align="flex-start"
+                  wrap="nowrap"
                   pb={mobile ? 'env(safe-area-inset-bottom)' : undefined}
                 >
-                  {mobile && (
-                    <Button
-                      size="md"
-                      variant="light"
-                      disabled={busy || draft.photos.length >= 6}
-                      onClick={() => setCameraOpen(true)}
-                    >
-                      เปิดกล้อง
-                    </Button>
-                  )}
-                  {[false, true].map((again) => (
-                    <Button
-                      key={String(again)}
-                      size={mobile ? 'md' : 'sm'}
-                      variant={again ? 'light' : 'filled'}
-                      disabled={
-                        busy ||
-                        duplicate ||
-                        (!number && !numberUnspecified) ||
-                        fields.some(
-                          (k) =>
-                            (k !== 'number' || !numberUnspecified) &&
-                            ((!optional.includes(k) && !draft[k].trim()) || draft[k].length > 150),
-                        )
-                      }
-                      onClick={() =>
-                        void save(
-                          original,
-                          {
-                            ...draft,
-                            number: numberUnspecified ? '' : draft.number.trim(),
-                            numberUnspecified,
-                          },
-                          again,
-                        )
-                      }
-                    >
-                      {again ? 'บันทึกและเพิ่มถัดไป' : 'ยืนยันบันทึก'}
-                    </Button>
-                  ))}
-                </SimpleGrid>
+                  {mobile && cameraButton}
+                  <SimpleGrid flex={1} cols={mobile ? 1 : 2} spacing="xs">
+                    {[false, true].map((again) => (
+                      <Button
+                        key={String(again)}
+                        size={mobile ? 'md' : 'sm'}
+                        variant={again ? 'light' : 'filled'}
+                        disabled={
+                          busy ||
+                          duplicate ||
+                          (!number && !numberUnspecified) ||
+                          fields.some(
+                            (k) =>
+                              (k !== 'number' || !numberUnspecified) &&
+                              ((!optional.includes(k) && !draft[k].trim()) ||
+                                draft[k].length > 150),
+                          )
+                        }
+                        onClick={() =>
+                          void save(
+                            original,
+                            {
+                              ...draft,
+                              number: numberUnspecified ? '' : draft.number.trim(),
+                              numberUnspecified,
+                            },
+                            again,
+                          )
+                        }
+                      >
+                        {again ? 'บันทึกและเพิ่มถัดไป' : 'ยืนยันบันทึก'}
+                      </Button>
+                    ))}
+                  </SimpleGrid>
+                </Group>
               </Stack>
             ))}
         </Modal>
