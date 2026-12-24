@@ -8,6 +8,7 @@ import { Disposal } from '../src/features/sheets/disposal';
 import { assetKey, type Entry } from '../src/features/sheets/disposal-report';
 let rows: Entry[] = [];
 let quotaLimited = false;
+let waitForRead: Promise<void> | undefined;
 const scannedPhotoCounts: number[] = [];
 const pdf = vi.hoisted(() => ({ save: vi.fn(), create: vi.fn() }));
 vi.mock('html-to-image', () => ({
@@ -41,8 +42,11 @@ vi.mock('../src/features/auth/auth-provider', () => ({
         _schema: unknown,
         options?: { body?: { entry?: Entry; photos?: string[] } },
       ) => {
+        if (path.endsWith('/ocr-quota'))
+          return { quota: { used: scannedPhotoCounts.length, limit: 50 } };
         if (path.endsWith('/read-label')) {
           scannedPhotoCounts.push(options?.body?.photos?.length ?? 0);
+          if (waitForRead) await waitForRead;
           if (quotaLimited) throw new ApiError('', 429, '1');
           return {
             suggestions: [
@@ -69,6 +73,7 @@ vi.mock('../src/features/auth/auth-provider', () => ({
 afterEach(() => {
   scannedPhotoCounts.length = 0;
   quotaLimited = false;
+  waitForRead = undefined;
   cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -140,7 +145,7 @@ it('saves manual disposal rows and exports through the shared A4 PDF', async () 
       'disabled',
       true,
     );
-    await user.click(screen.getByRole('checkbox', { name: 'ไม่ได้ระบุเลขครุภัณฑ์' }));
+    await user.click(screen.getByRole('checkbox', { name: 'ไม่ระบุเลขครุภัณฑ์' }));
     expect(screen.getByLabelText(/^เลขครุภัณฑ์/)).toHaveProperty('disabled', true);
     await user.click(screen.getByRole('button', { name: 'บันทึกและเพิ่มถัดไป' }));
     await waitFor(() =>
@@ -154,6 +159,11 @@ it('saves manual disposal rows and exports through the shared A4 PDF', async () 
     );
   }
   await user.keyboard('{Escape}');
+  expect(
+    within(screen.getByRole('table', { name: 'ตารางรายการครุภัณฑ์' })).getAllByRole('cell', {
+      name: /^ไม่ระบุเลขครุภัณฑ์/,
+    }),
+  ).toHaveLength(2);
   expect(screen.queryByRole('button', { name: 'Excel' })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'เลือกข้อมูลสำหรับ PDF A4' }));
   await user.click(screen.getByRole('button', { name: 'ดาวน์โหลด PDF A4' }));
@@ -190,9 +200,26 @@ it('scans two photos, retries after replacing a photo, and waits on the free quo
   );
   await user.click(await screen.findByRole('checkbox', { name: 'อ่านรูป 3' }));
   const readButton = await screen.findByRole('button', {
-    name: 'อ่านข้อความด้วย OpenRouter (2 รูป)',
+    name: 'ตรวจด้วย AI (2 รูป)',
+  });
+  expect(readButton.style.fontWeight).toBe('');
+  expect(readButton.style.backgroundImage).toContain('linear-gradient');
+  await within(readButton).findByText('เหลือ 50 ครั้ง');
+  let finishRead!: () => void;
+  waitForRead = new Promise<void>((resolve) => {
+    finishRead = resolve;
   });
   await user.click(readButton);
+  const progress = await screen.findByRole('button', { name: /กำลังอ่านข้อความ/ });
+  await waitFor(() => expect(parseInt(progress.textContent ?? '', 10)).toBeGreaterThan(1));
+  expect(progress.style.backgroundPosition).toBe('left center');
+  expect(within(progress).queryByText(/เหลือ/)).toBeNull();
+  expect(progress.style.fontWeight).toBe('700');
+  waitForRead = undefined;
+  finishRead();
+  const completed = await screen.findByRole('button', { name: '100% อ่านสำเร็จ (2 รูป)' });
+  await within(completed).findByText('เหลือ 49 ครั้ง');
+  expect(completed.style.fontWeight).toBe('');
   await waitFor(() => expect(scannedPhotoCounts).toEqual([2]));
   const serialTarget = await screen.findByLabelText('ใส่ข้อความลงช่อง (Serial Number)');
   expect(screen.queryByDisplayValue('IQI-CAM-6008023')).toBeNull();
@@ -214,17 +241,19 @@ it('scans two photos, retries after replacing a photo, and waits on the free quo
   await screen.findByAltText('รูปหลักฐาน 3');
   expect(screen.queryByLabelText('ใส่ข้อความลงช่อง (Serial Number)')).toBeNull();
   expect(field).toHaveProperty('value', 'IQI-CAM-6008023A');
-  const reread = screen.getByRole('button', { name: 'อ่านรูปที่เลือกอีกครั้ง (2 รูป)' });
+  const reread = screen.getByRole('button', { name: 'ตรวจด้วย AI (2 รูป)' });
   quotaLimited = true;
   await user.click(reread);
   await screen.findByText('OpenRouter ใช้งานไม่ได้ในขณะนี้');
-  expect(reread).toHaveProperty('disabled', true);
+  const tryAgain = screen.getByRole('button', { name: 'กรุณาลองอีกครั้ง (2 รูป)' });
+  expect(tryAgain).toHaveProperty('disabled', true);
+  expect(tryAgain.style.backgroundSize).toBe('0% 100%, 100% 100%');
   expect(screen.getByRole('checkbox', { name: 'อ่านรูป 2' })).toHaveProperty('disabled', false);
   expect(field).toHaveProperty('value', 'IQI-CAM-6008023A');
   quotaLimited = false;
-  await waitFor(() => expect(reread).toHaveProperty('disabled', false), { timeout: 2000 });
+  await waitFor(() => expect(tryAgain).toHaveProperty('disabled', false), { timeout: 2000 });
   expect(scannedPhotoCounts).toEqual([2, 2]);
-  await user.click(reread);
+  await user.click(tryAgain);
   await screen.findByLabelText('ใส่ข้อความลงช่อง (Serial Number)');
   expect(scannedPhotoCounts).toEqual([2, 2, 2]);
 }, 12000);

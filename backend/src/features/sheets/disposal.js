@@ -219,6 +219,31 @@ export function registerDisposalRoutes(app, adapter, photoStore) {
       res.type('jpeg').send(Buffer.from(await photoStore.read(req.params.id)));
     }),
   );
+  app.get(
+    path + '/ocr-quota',
+    requirePermission('SHEETS_VIEW', 'SHEETS_ADD'),
+    route(async (_req, res) => {
+      if (!openRouterKey) return res.json({ quota: null });
+      try {
+        const response = await fetch('https://openrouter.ai/api/v1/key', {
+          headers: { Authorization: 'Bearer ' + openRouterKey },
+          signal: AbortSignal.timeout(5000),
+        });
+        const quota = response.ok ? (await response.json()).data?.free_model_daily_requests : null;
+        if (
+          Number.isInteger(quota?.used) &&
+          quota.used >= 0 &&
+          Number.isInteger(quota.limit) &&
+          quota.limit > 0
+        ) {
+          return res.json({ quota: { used: quota.used, limit: quota.limit } });
+        }
+      } catch {
+        // Quota lookup is optional and never prevents reading a label.
+      }
+      res.json({ quota: null });
+    }),
+  );
   app.post(
     path + '/read-label',
     requirePermission('SHEETS_VIEW', 'SHEETS_ADD'),

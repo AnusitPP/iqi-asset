@@ -15,9 +15,9 @@ import {
   FileButton,
 } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { get } from 'idb-keyval';
-import { Camera } from 'lucide-react';
+import { Camera, Gauge, Sparkles } from 'lucide-react';
 import { useMediaQuery } from '@mantine/hooks';
 import { z } from 'zod';
 import { ApiError, getErrorMessage } from '@/lib/api-client';
@@ -80,10 +80,42 @@ export function Disposal() {
   );
 
   const [draft, setDraft] = useState<Entry>();
+  const quotaId = useId();
+  const quota = useQuery({
+    queryKey: ['disposal-ocr-quota', user?.id],
+    queryFn: ({ signal }) =>
+      api.request(
+        disposalPath + '/ocr-quota',
+        z.object({
+          quota: z
+            .object({ used: z.number().int().nonnegative(), limit: z.number().int().positive() })
+            .nullable(),
+        }),
+        { signal },
+      ),
+    enabled: !!draft && list.data?.canReadLabel === true,
+    retry: false,
+  });
+  const dailyQuota = quota.data?.quota;
+  const remainingQuota = dailyQuota ? Math.max(0, dailyQuota.limit - dailyQuota.used) : null;
   const [original, setOriginal] = useState<Entry>();
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
   const [reading, setReading] = useState(false);
+  const [readProgress, setReadProgress] = useState<number | null>(null);
+  useEffect(() => {
+    if (!reading) return;
+    // shortcut: elapsed time is an estimate until the OCR endpoint reports progress.
+    const start = Date.now();
+    const move = setInterval(() => {
+      setReadProgress((current) =>
+        current === null || current === 100
+          ? current
+          : Math.min(95, Math.max(1, Math.floor((Date.now() - start) / 220))),
+      );
+    }, 200);
+    return () => clearInterval(move);
+  }, [reading]);
   const [excludedPhotos, setExcludedPhotos] = useState<number[]>([]);
   const [numberUnspecified, setNumberUnspecified] = useState(false);
   const resetCamera = useRef<() => void>(null);
@@ -93,8 +125,8 @@ export function Disposal() {
   const [suggestions, setSuggestions] = useState<
     (Suggestion & { target: Suggestion['field']; applied?: boolean })[]
   >([]);
+  const displayedProgress = reading || suggestions.length > 0 ? readProgress : null;
   const [retryAt, setRetryAt] = useState(0);
-  const [hasRead, setHasRead] = useState(false);
   useEffect(() => {
     if (!retryAt) return;
     const timer = setTimeout(() => setRetryAt(0), Math.max(0, retryAt - Date.now()));
@@ -117,8 +149,7 @@ export function Disposal() {
     setError('');
     setOriginal(local ? undefined : item);
     setNumberUnspecified(Boolean(item && !item.number.trim()));
-    setSuggestions([]);
-    setHasRead(false);
+    clearReadResults();
     setExcludedPhotos([]);
     setReadNote('');
     setDraft(
@@ -210,13 +241,14 @@ export function Disposal() {
   function clearReadResults() {
     setSuggestions([]);
     setReadNote('');
+    setReadProgress(null);
   }
   async function readLabel() {
     if (busy || !selectedPhotos.length || retryAt > Date.now()) return;
     setSuggestions([]);
     setBusy(true);
     setReading(true);
-    setHasRead(true);
+    setReadProgress(1);
     setReadNote('');
     setError('');
     try {
@@ -242,7 +274,7 @@ export function Disposal() {
       setReadNote(
         result.length
           ? 'ตรวจข้อความกับป้าย แล้วเลือกช่องที่ต้องการกรอก'
-          : 'OpenRouter อ่านข้อมูลจากรูปนี้ไม่ชัด กรุณากรอกเอง',
+          : 'อ่านข้อมูลจากรูปนี้ไม่ชัด ลองอีกครั้งหรือกรอกเองได้',
       );
     } catch (error) {
       if (error instanceof ApiError && [402, 429].includes(error.status)) {
@@ -256,6 +288,8 @@ export function Disposal() {
         setRetryAt(Math.max(now + 1000, Number.isFinite(retryTime) ? retryTime : now + 15000));
       } else setError(getErrorMessage(error));
     } finally {
+      setReadProgress(100);
+      void quota.refetch();
       setReading(false);
       setBusy(false);
     }
@@ -488,12 +522,87 @@ export function Disposal() {
                         size={mobile ? 'md' : 'sm'}
                         variant="light"
                         disabled={busy || retryAt > 0 || !selectedPhotos.length}
-                        loading={reading}
+                        aria-busy={reading}
+                        aria-describedby={reading ? undefined : quotaId}
+                        leftSection={
+                          displayedProgress !== null && (
+                            <span style={{ position: 'absolute', insetInlineStart: 12 }}>
+                              {displayedProgress}%
+                            </span>
+                          )
+                        }
+                        rightSection={
+                          !reading &&
+                          remainingQuota !== null && (
+                            <Stack
+                              aria-hidden="true"
+                              gap={2}
+                              align="center"
+                              style={{
+                                position: 'absolute',
+                                insetInlineEnd: 12,
+                                fontSize: 11,
+                                lineHeight: 1,
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              <Gauge size={14} />
+                              <span>เหลือ {remainingQuota} ครั้ง</span>
+                            </Stack>
+                          )
+                        }
+                        styles={{
+                          root: {
+                            backgroundColor: '#eceaff',
+                            backgroundImage:
+                              'linear-gradient(to right, #b4a1f2, #8bc5ef), linear-gradient(105deg, #f3eaff, #e4f2ff)',
+                            border: '1px solid #c8b8ee',
+                            boxShadow: '0 1px 3px #45347522',
+                            color: '#312052',
+                            fontWeight: reading ? 700 : undefined,
+                            paddingInline: '4.75rem',
+                            minHeight: 'var(--button-height)',
+                            height: 'auto',
+                            paddingBlock: 8,
+                            backgroundRepeat: 'no-repeat',
+                            backgroundPosition: 'left center',
+                            backgroundSize: `${displayedProgress ?? 0}% 100%, 100% 100%`,
+                            transition: 'background-size 200ms linear',
+                          },
+                          label: { whiteSpace: 'normal', textAlign: 'center', height: 'auto' },
+                          section: { margin: 0 },
+                        }}
                         onClick={() => void readLabel()}
                       >
-                        {hasRead ? 'อ่านรูปที่เลือกอีกครั้ง' : 'อ่านข้อความด้วย OpenRouter'} (
-                        {selectedPhotos.length} รูป)
+                        {reading ? (
+                          'กำลังอ่านข้อความ'
+                        ) : readProgress === 100 ? (
+                          suggestions.length > 0 ? (
+                            'อ่านสำเร็จ'
+                          ) : (
+                            'กรุณาลองอีกครั้ง'
+                          )
+                        ) : (
+                          <>
+                            <Sparkles
+                              size={16}
+                              aria-hidden="true"
+                              style={{
+                                color: '#7041bb',
+                                marginInlineEnd: 6,
+                                verticalAlign: 'middle',
+                              }}
+                            />
+                            ตรวจด้วย AI
+                          </>
+                        )}{' '}
+                        ({selectedPhotos.length} รูป)
                       </Button>
+                      <span id={quotaId} hidden>
+                        {dailyQuota
+                          ? `โควตาวันนี้เหลือ ${remainingQuota} ครั้ง`
+                          : 'ยังดูโควตาวันนี้ไม่ได้'}
+                      </span>
                       <Text size="sm" c="dimmed">
                         เลือกเฉพาะรูปของครุภัณฑ์ชิ้นเดียว รูปที่เลือกจะส่งให้ OpenRouter
                         อ่านพร้อมกันในคำขอเดียว
@@ -555,7 +664,7 @@ export function Disposal() {
                   </Text>
                 )}
                 <Checkbox
-                  label="ไม่ได้ระบุเลขครุภัณฑ์"
+                  label="ไม่ระบุเลขครุภัณฑ์"
                   checked={numberUnspecified}
                   onChange={(e) => setNumberUnspecified(e.currentTarget.checked)}
                 />
