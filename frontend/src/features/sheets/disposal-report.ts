@@ -35,7 +35,7 @@ export const reportHeaders = [
 ];
 export function reportRow(item: Entry, cost = '') {
   return [
-    item.number,
+    item.number || 'ไม่ระบุเลขครุภัณฑ์',
     item.name,
     cost,
     item.condition,
