@@ -236,7 +236,7 @@ export function Disposal() {
       const { suggestions: result } = await api.request(
         disposalPath + '/read-label',
         z.object({ suggestions: z.array(suggestionSchema).max(6) }),
-        { method: 'POST', body: { photos }, signal: AbortSignal.timeout(26000) },
+        { method: 'POST', body: { photos }, signal: AbortSignal.timeout(40000) },
       );
       setSuggestions(result.map((item) => ({ ...item, target: item.field })));
       setReadNote(

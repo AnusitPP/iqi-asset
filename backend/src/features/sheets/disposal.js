@@ -87,9 +87,8 @@ async function readAssetLabel(photos, apiKey, setRetryAfter) {
       image_url: { url: 'data:image/jpeg;base64,' + jpeg.toString('base64') },
     });
   }
-  let response;
-  try {
-    response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+  const requestModel = (timeout) =>
+    fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + apiKey },
       body: JSON.stringify({
@@ -127,8 +126,35 @@ async function readAssetLabel(photos, apiKey, setRetryAfter) {
           },
         },
       }),
-      signal: AbortSignal.timeout(20000),
+      signal: AbortSignal.timeout(timeout),
     });
+  let response;
+  try {
+    response = await requestModel(20000).catch(() => null);
+    const providerFailure =
+      response?.status === 429 &&
+      !(
+        response.headers.has('x-ratelimit-limit') || response.headers.has('x-ratelimit-remaining')
+      ) &&
+      Boolean(
+        (
+          await response
+            .clone()
+            .json()
+            .catch(() => null)
+        )?.error?.metadata?.provider_name,
+      );
+    const retryAfter = response?.headers.get('retry-after');
+    // Leave longer provider cooldowns to the existing manual retry UI.
+    if (
+      (!response || [502, 503, 504].includes(response.status) || providerFailure) &&
+      (!retryAfter || (/^\d+$/.test(retryAfter) && Number(retryAfter) <= 2))
+    ) {
+      await new Promise((resolve) =>
+        setTimeout(resolve, Math.max(1000, Number(retryAfter) * 1000)),
+      );
+      response = await requestModel(15000);
+    }
   } catch (error) {
     if (error.name === 'TimeoutError')
       fail(504, 'OpenRouter ใช้เวลาเกินกำหนด ลองใหม่หรือกรอกเลขเอง');
