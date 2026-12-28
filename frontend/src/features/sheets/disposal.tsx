@@ -104,7 +104,9 @@ export function Disposal() {
   });
   const dailyQuota = quota.data?.quota;
   const remainingQuota = dailyQuota ? Math.max(0, dailyQuota.limit - dailyQuota.used) : null;
-  const quotaExhausted = remainingQuota === 0;
+  const [exhaustedModel, setExhaustedModel] = useState<string>();
+  const quotaExhausted = remainingQuota === 0 ||
+    (Boolean(exhaustedModel) && exhaustedModel === list.data?.labelModelName);
   const [original, setOriginal] = useState<Entry>();
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
@@ -154,6 +156,7 @@ export function Disposal() {
   );
   function open(item?: Entry, local = false) {
     setError('');
+    setExhaustedModel(undefined);
     setOriginal(local ? undefined : item);
     setNumberUnspecified(Boolean(item && !item.number.trim()));
     clearReadResults();
@@ -284,7 +287,9 @@ export function Disposal() {
           : 'อ่านข้อมูลจากรูปนี้ไม่ชัด ลองอีกครั้งหรือกรอกเองได้',
       );
     } catch (error) {
-      if (error instanceof ApiError && [402, 429].includes(error.status)) {
+      if (error instanceof ApiError && error.code === 'OCR_DAILY_QUOTA_EXHAUSTED') {
+        setExhaustedModel(list.data?.labelModelName);
+      } else if (error instanceof ApiError && [402, 429].includes(error.status)) {
         const retry = error.retryAfter;
         const now = Date.now();
         const retryTime = retry

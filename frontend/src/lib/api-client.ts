@@ -22,6 +22,7 @@ export class ApiError extends Error {
     message: string,
     public readonly status: number,
     public readonly retryAfter: string | null = null,
+    public readonly code?: string,
   ) {
     const clean = message.replace(/\s*\(?HTTP\s+\d{3}\)?/gi, '').trim();
     super(
@@ -36,7 +37,7 @@ export class ApiError extends Error {
 export function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'ดำเนินการไม่สำเร็จ กรุณาลองใหม่';
 }
-const errorSchema = z.object({ error: z.string() });
+const errorSchema = z.object({ error: z.string(), code: z.string().optional() });
 export class ApiClient {
   private csrf = '';
   constructor(
@@ -110,6 +111,7 @@ export class ApiClient {
         parsed.success ? parsed.data.error : (errorMessages[response.status] ?? ''),
         response.status,
         response.headers.get('retry-after'),
+        parsed.success ? parsed.data.code : undefined,
       );
     }
     const parsed = schema.safeParse(data);

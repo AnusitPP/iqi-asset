@@ -30,6 +30,7 @@ export function safeMessage(error) {
 }
 
 export function applicationErrorCode(error, status) {
+  if (error?.code === 'OCR_DAILY_QUOTA_EXHAUSTED') return error.code;
   if (isNetworkFailure(error)) return 'GOOGLE_API_UNAVAILABLE';
   if (error?.response || error?.config || error?.name === 'GaxiosError') {
     if (status === 429) return 'GOOGLE_API_RATE_LIMIT';

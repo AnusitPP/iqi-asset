@@ -84,6 +84,15 @@ beforeEach(() => {
     if (url.pathname === '/api/admin/ocr') {
       const first = { id: 'example/first:free', name: 'First' };
       const second = { id: 'example/second:free', name: 'Second' };
+      const body = options?.body ? JSON.parse(String(options.body)) : {};
+      const gemini = { id: 'models/gemini-3.1-flash-lite', name: 'Gemini 3.1 Flash Lite' };
+      if (options?.method === 'POST' && body.key === 'AQ.test-key')
+        return Response.json({
+          provider: 'Gemini', canActivate: false, models: [gemini],
+          confirmableModelId: gemini.id,
+        });
+      if (options?.method === 'PUT' && body.confirmGeminiFreeTier)
+        return Response.json({ model: gemini });
       if (options?.method === 'POST')
         return Response.json({ provider: 'OpenRouter', canActivate: true, models: [first, second] });
       return Response.json({ model: options?.method === 'PUT' ? second : first });
@@ -640,4 +649,18 @@ it('selects the primary OCR model from the saved key on the admin page', async (
     { useSavedKey: true },
     { useSavedKey: true, modelId: 'example/second:free' },
   ]);
+});
+
+
+it('requires the Free Tier confirmation before saving Gemini as the OCR model', async () => {
+  const user = userEvent.setup();
+  mount(<AdminPermissionsPage />);
+  await user.type(await screen.findByLabelText('API key'), 'AQ.test-key');
+  await user.click(screen.getByRole('button', { name: 'ตรวจสอบคีย์' }));
+  const confirm = await screen.findByRole('button', { name: 'ยืนยันใช้เป็นโมเดลหลัก' });
+  expect(confirm).toHaveProperty('disabled', true);
+  await user.click(screen.getByRole('checkbox', { name: /Free Tier/ }));
+  expect(confirm).toHaveProperty('disabled', false);
+  await user.click(confirm);
+  await screen.findByText('โมเดลหลัก: Gemini 3.1 Flash Lite');
 });

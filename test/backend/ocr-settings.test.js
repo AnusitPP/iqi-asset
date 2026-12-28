@@ -24,7 +24,7 @@ test('OCR settings send keys only to the resolved provider and activate only ver
     if (url.includes('googleapis.com')) {
       return Response.json({
         models: [
-          { name: 'models/gemini-example', supportedGenerationMethods: ['generateContent'] },
+          { name: 'models/gemini-3.1-flash-lite', supportedGenerationMethods: ['generateContent'] },
         ],
       });
     }
@@ -68,4 +68,14 @@ test('OCR settings send keys only to the resolved provider and activate only ver
   await settings.save('sk-or-example', vision.id, 'OpenRouter');
   assert.ok(!stored.includes('sk-or-example'));
   assert.equal((await settings.read()).model.id, vision.id);
+  const eligibleGemini = await settings.inspect('AQ.example-key', 'Gemini', true);
+  assert.equal(eligibleGemini.confirmableModelId, 'models/gemini-3.1-flash-lite');
+  await assert.rejects(
+    settings.save('AQ.example-key', 'models/some-other-model', 'Gemini', 'admin-test'),
+    { status: 400 },
+  );
+  await settings.save('AQ.example-key', eligibleGemini.confirmableModelId, 'Gemini', 'admin-test');
+  assert.equal((await settings.read()).provider, 'Gemini');
+  assert.equal((await settings.read()).confirmedBy, 'admin-test');
+  assert.ok(!stored.includes('AQ.example-key'));
 });

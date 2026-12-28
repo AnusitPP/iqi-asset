@@ -482,6 +482,46 @@ export class GoogleSheets {
       { range: `${quote(title)}!${column}${row}`, values: [[comment]] },
     ];
   }
+  async searchSpreadsheetSettings(metadataKey) {
+    const { data } = await this.api.spreadsheets.developerMetadata.search({
+      spreadsheetId: this.config.spreadsheetId,
+      requestBody: { dataFilters: [{ developerMetadataLookup: { metadataKey } }] },
+    });
+    return (data.matchedDeveloperMetadata ?? []).map(({ developerMetadata }) => developerMetadata);
+  }
+  async createSpreadsheetSettingSlot(metadataKey, metadataValue, metadataId, expired) {
+    try {
+      await this.api.spreadsheets.batchUpdate({
+        spreadsheetId: this.config.spreadsheetId,
+        requestBody: {
+          requests: [
+            {
+              createDeveloperMetadata: {
+                developerMetadata: {
+                  metadataId, metadataKey, metadataValue,
+                  location: { spreadsheet: true },
+                  visibility: 'DOCUMENT',
+                },
+              },
+            },
+            ...expired.map((value) => ({
+              deleteDeveloperMetadata: {
+                dataFilter: { developerMetadataLookup: { metadataKey, metadataValue: value } },
+              },
+            })),
+          ],
+        },
+      });
+      return true;
+    } catch (error) {
+      if ([400, 409].includes(error.response?.status ?? error.code)) {
+        // Check the slot on the next read instead of assuming a failed write was applied.
+        const metadata = await this.searchSpreadsheetSettings(metadataKey);
+        if (metadata.some((entry) => entry.metadataId === metadataId)) return false;
+      }
+      throw error;
+    }
+  }
   async readSpreadsheetSetting(metadataKey) {
     const { data } = await this.api.spreadsheets.get({
       spreadsheetId: this.config.spreadsheetId,
