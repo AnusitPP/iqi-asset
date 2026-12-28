@@ -9,8 +9,10 @@ const path = '/api/admin/ocr';
 const queryKey = ['ocr-settings'];
 const modelSchema = z.object({ id: z.string(), name: z.string() });
 const settingsSchema = z.object({ model: modelSchema.nullable() });
+const providers = ['OpenRouter', 'Gemini', 'OpenAI'];
 const inspectionSchema = z.object({
-  provider: z.literal('OpenRouter'),
+  provider: z.enum(['OpenRouter', 'Gemini', 'OpenAI']).nullable(),
+  canActivate: z.boolean(),
   models: z.array(modelSchema),
 });
 
@@ -18,6 +20,8 @@ export function OcrSettings() {
   const { api } = useAuthSession();
   const client = useQueryClient();
   const [key, setKey] = useState('');
+  const [provider, setProvider] = useState<string | null>(null);
+  const [needsProvider, setNeedsProvider] = useState(false);
   const [modelId, setModelId] = useState<string | null>(null);
   const active = useQuery({
     queryKey,
@@ -25,8 +29,9 @@ export function OcrSettings() {
   });
   const inspect = useMutation({
     mutationFn: () =>
-      api.request(path, inspectionSchema, { method: 'POST', body: { key: key.trim() } }),
-    onSuccess: ({ models }) => {
+      api.request(path, inspectionSchema, { method: 'POST', body: { key: key.trim(), provider } }),
+    onSuccess: ({ models, provider: checkedProvider }) => {
+      setNeedsProvider(checkedProvider === null);
       setModelId(
         models.find(({ id }) => id === active.data?.model?.id)?.id ?? models[0]?.id ?? null,
       );
@@ -36,13 +41,15 @@ export function OcrSettings() {
     mutationFn: () =>
       api.request(path, settingsSchema, {
         method: 'PUT',
-        body: { key: key.trim(), modelId },
+        body: { key: key.trim(), modelId, provider: inspect.data?.provider },
       }),
     onSuccess: (data) => {
       client.setQueryData(queryKey, data);
       void client.invalidateQueries({ queryKey: ['disposal'] });
       void client.invalidateQueries({ queryKey: ['disposal-ocr-quota'] });
       setKey('');
+      setProvider(null);
+      setNeedsProvider(false);
       setModelId(null);
       inspect.reset();
     },
@@ -71,27 +78,42 @@ export function OcrSettings() {
           disabled={busy}
           onChange={(event) => {
             setKey(event.currentTarget.value);
+            setProvider(null);
+            setNeedsProvider(false);
             setModelId(null);
             inspect.reset();
             save.reset();
           }}
         />
+        {needsProvider && (
+          <Select
+            label="เลือกผู้ให้บริการ"
+            data={providers}
+            value={provider}
+            onChange={setProvider}
+            disabled={busy}
+          />
+        )}
         <Button
           variant="light"
           onClick={() => inspect.mutate()}
           loading={inspect.isPending}
-          disabled={busy || !key.trim()}
+          disabled={busy || !key.trim() || (needsProvider && !provider)}
         >
           ตรวจสอบคีย์
         </Button>
-        {inspect.data && <Text size="sm">ผู้ให้บริการ: {inspect.data.provider}</Text>}
-        {inspect.data && models.length === 0 && (
+        {inspect.data?.provider && <Text size="sm">ผู้ให้บริการ: {inspect.data.provider}</Text>}
+        {inspect.data?.provider === 'OpenRouter' && models.length === 0 && (
           <Alert>ไม่พบโมเดลฟรีที่รองรับรูปภาพสำหรับคีย์นี้</Alert>
         )}
         {models.length > 0 && (
           <>
             <Select
-              label="โมเดลฟรีที่รองรับรูปภาพ"
+              label={
+                inspect.data?.canActivate
+                  ? 'โมเดลฟรีที่รองรับรูปภาพ'
+                  : 'โมเดลที่ API แสดงสำหรับคีย์นี้'
+              }
               data={models.map(({ id, name }) => ({ value: id, label: name }))}
               value={modelId}
               onChange={setModelId}
@@ -99,14 +121,22 @@ export function OcrSettings() {
               allowDeselect={false}
               searchable
             />
-            <Button
-              onClick={() => save.mutate()}
-              loading={save.isPending}
-              disabled={busy || !modelId}
-            >
-              ยืนยันใช้เป็นโมเดลหลัก
-            </Button>
+            {inspect.data?.canActivate && (
+              <Button
+                onClick={() => save.mutate()}
+                loading={save.isPending}
+                disabled={busy || !modelId}
+              >
+                ยืนยันใช้เป็นโมเดลหลัก
+              </Button>
+            )}
           </>
+        )}
+        {inspect.data?.provider && inspect.data.provider !== 'OpenRouter' && (
+          <Alert>
+            ตรวจคีย์ผ่าน แต่ API ไม่ยืนยันว่าคีย์นี้ใช้โมเดลได้โดยไม่มีค่าใช้จ่าย
+            จึงยังตั้งเป็นโมเดลหลักไม่ได้
+          </Alert>
         )}
         {error && (
           <Alert color="red" role="alert">

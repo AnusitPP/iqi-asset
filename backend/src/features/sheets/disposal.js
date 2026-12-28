@@ -204,10 +204,10 @@ export function registerDisposalRoutes(app, adapter, photoStore, appSecret) {
     res.json({ model: active?.model ?? null });
   }));
   app.post('/api/admin/ocr', requirePermission('USER_MANAGE'), route(async (req, res) => {
-    res.json({ provider: 'OpenRouter', models: await ocr.inspect(req.body?.key) });
+    res.json(await ocr.inspect(req.body?.key, req.body?.provider));
   }));
   app.put('/api/admin/ocr', requirePermission('USER_MANAGE'), route(async (req, res) => {
-    res.json({ model: await ocr.save(req.body?.key, req.body?.modelId) });
+    res.json({ model: await ocr.save(req.body?.key, req.body?.modelId, req.body?.provider) });
   }));
   app.get(
     path,

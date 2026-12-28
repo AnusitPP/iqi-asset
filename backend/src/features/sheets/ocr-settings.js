@@ -5,19 +5,59 @@ const setting = 'iqi-disposal-ocr';
 const origin = 'https://openrouter.ai/api/v1';
 const defaultModel = { id: 'particle-ai/particle-1:free', name: 'Particle 1 (ฟรี)' };
 
-async function inspect(key) {
-  if (typeof key !== 'string' || !/^sk-or-v1-[a-f0-9]{64}$/i.test(key))
-    fail(400, 'ระบบอ่านรูปรองรับคีย์ OpenRouter กรุณาตรวจรูปแบบคีย์');
-  const headers = { Authorization: 'Bearer ' + key };
-  const request = (path) => fetch(origin + path, { headers, signal: AbortSignal.timeout(6000) });
+const providers = {
+  OpenRouter: [origin + '/models/user', 'Authorization'],
+  Gemini: [
+    'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000',
+    'x-goog-api-key',
+  ],
+  OpenAI: ['https://api.openai.com/v1/models', 'Authorization'],
+};
+
+async function inspect(key, selectedProvider) {
+  if (typeof key !== 'string' || !/^[A-Za-z0-9._-]{8,512}$/.test(key))
+    fail(400, 'กรุณาตรวจรูปแบบ API key');
+  const detected = key.startsWith('sk-or-')
+    ? 'OpenRouter'
+    : /^(AIza|AQ\.)/.test(key)
+      ? 'Gemini'
+      : /^sk-(proj|svcacct)-/.test(key)
+        ? 'OpenAI'
+        : null;
+  if (
+    selectedProvider != null &&
+    (typeof selectedProvider !== 'string' || !Object.hasOwn(providers, selectedProvider))
+  )
+    fail(400, 'กรุณาเลือกผู้ให้บริการที่รองรับ');
+  if (detected && selectedProvider && detected !== selectedProvider)
+    fail(400, 'ผู้ให้บริการที่เลือกไม่ตรงกับรูปแบบคีย์');
+  const provider = detected ?? selectedProvider;
+  if (!provider) return { provider: null, models: [], canActivate: false };
+  const [catalogUrl, header] = providers[provider];
+  const headers = { [header]: provider === 'Gemini' ? key : 'Bearer ' + key };
+  const request = (url) =>
+    fetch(url, { headers, redirect: 'error', signal: AbortSignal.timeout(6000) });
   try {
-    const identity = await request('/key');
-    if ([401, 403].includes(identity.status)) fail(400, 'OpenRouter ไม่ยอมรับคีย์นี้');
-    if (!identity.ok) fail(502, 'ตรวจคีย์ OpenRouter ไม่สำเร็จ กรุณาลองอีกครั้ง');
-    const response = await request('/models/user');
-    if (!response.ok) fail(502, 'โหลดรายชื่อโมเดลจาก OpenRouter ไม่สำเร็จ');
-    const { data } = await response.json();
-    return data
+    if (provider === 'OpenRouter') {
+      const identity = await request(origin + '/key');
+      if ([401, 403].includes(identity.status)) fail(400, 'OpenRouter ไม่ยอมรับคีย์นี้');
+      if (!identity.ok) fail(502, 'ตรวจคีย์ OpenRouter ไม่สำเร็จ กรุณาลองอีกครั้ง');
+    }
+    const response = await request(catalogUrl);
+    if ([400, 401, 403].includes(response.status))
+      fail(400, `${provider} ไม่ยอมรับคีย์หรือไม่มีสิทธิ์ดูโมเดล`);
+    if (!response.ok) fail(502, `โหลดรายชื่อโมเดลจาก ${provider} ไม่สำเร็จ`);
+    const { data, models } = await response.json();
+    if (provider !== 'OpenRouter') {
+      const available =
+        provider === 'Gemini'
+          ? (models ?? [])
+              .filter((item) => item.supportedGenerationMethods?.includes('generateContent'))
+              .map(({ name, displayName }) => ({ id: name, name: displayName || name }))
+          : data.map(({ id }) => ({ id, name: id }));
+      return { provider, models: available, canActivate: false };
+    }
+    const free = data
       .filter(
         (model) =>
           typeof model.id === 'string' &&
@@ -26,12 +66,16 @@ async function inspect(key) {
           model.name &&
           model.architecture?.input_modalities?.includes('image') &&
           model.architecture?.output_modalities?.includes('text') &&
-          ['prompt', 'completion'].every((field) => Number(model.pricing?.[field]) === 0),
+          ['prompt', 'completion'].every((field) => ['0', 0].includes(model.pricing?.[field])) &&
+          ['image', 'request'].every(
+            (field) => model.pricing?.[field] == null || ['0', 0].includes(model.pricing[field]),
+          ),
       )
       .map(({ id, name }) => ({ id, name }));
+    return { provider, models: free, canActivate: free.length > 0 };
   } catch (error) {
     if (error.status) throw error;
-    fail(502, 'เชื่อมต่อ OpenRouter ไม่สำเร็จ กรุณาลองอีกครั้ง');
+    fail(502, `เชื่อมต่อ ${provider} ไม่สำเร็จ กรุณาลองอีกครั้ง`);
   }
 }
 
@@ -59,10 +103,11 @@ export function createOcrSettings(adapter, appSecret) {
         fail(503, 'เปิดการตั้งค่า AI ไม่สำเร็จ กรุณาบันทึกคีย์ใหม่');
       }
     },
-    async save(key, modelId) {
+    async save(key, modelId, provider) {
       if (!encryptionKey) fail(503, 'ระบบยังไม่ได้ตั้งค่าการเข้ารหัสคีย์ AI');
       adapter.assertReportWriteAllowed();
-      const model = (await inspect(key)).find(({ id }) => id === modelId);
+      const inspection = await inspect(key, provider);
+      const model = inspection.canActivate && inspection.models.find(({ id }) => id === modelId);
       if (!model) fail(400, 'กรุณาเลือกโมเดลฟรีที่รองรับรูปภาพ');
       const iv = randomBytes(12);
       const cipher = createCipheriv('aes-256-gcm', encryptionKey, iv);
