@@ -203,11 +203,18 @@ export function registerDisposalRoutes(app, adapter, photoStore, appSecret) {
     const active = await ocr.read();
     res.json({ model: active?.model ?? null });
   }));
+  const adminOcrCredentials = async (body) => {
+    if (body?.useSavedKey !== true) return [body?.key, body?.provider];
+    const active = await ocr.read();
+    if (!active) fail(400, 'ยังไม่มี API key ที่บันทึกไว้');
+    return [active.key, 'OpenRouter'];
+  };
   app.post('/api/admin/ocr', requirePermission('USER_MANAGE'), route(async (req, res) => {
-    res.json(await ocr.inspect(req.body?.key, req.body?.provider));
+    res.json(await ocr.inspect(...(await adminOcrCredentials(req.body))));
   }));
   app.put('/api/admin/ocr', requirePermission('USER_MANAGE'), route(async (req, res) => {
-    res.json({ model: await ocr.save(req.body?.key, req.body?.modelId, req.body?.provider) });
+    const [key, provider] = await adminOcrCredentials(req.body);
+    res.json({ model: await ocr.save(key, req.body?.modelId, provider) });
   }));
   app.get(
     path,

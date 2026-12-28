@@ -72,6 +72,7 @@ export function Disposal() {
         { signal },
       ),
     enabled: !!user?.id,
+    refetchOnWindowFocus: 'always',
   });
   const registry = useQuery({
     queryKey: ['asset-report-preview'],
@@ -99,9 +100,11 @@ export function Disposal() {
       ),
     enabled: !!draft && list.data?.canReadLabel === true,
     retry: false,
+    refetchOnWindowFocus: 'always',
   });
   const dailyQuota = quota.data?.quota;
   const remainingQuota = dailyQuota ? Math.max(0, dailyQuota.limit - dailyQuota.used) : null;
+  const quotaExhausted = remainingQuota === 0;
   const [original, setOriginal] = useState<Entry>();
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
@@ -248,7 +251,7 @@ export function Disposal() {
     setReadProgress(null);
   }
   async function readLabel() {
-    if (busy || !selectedPhotos.length || retryAt > Date.now()) return;
+    if (busy || quotaExhausted || !selectedPhotos.length || retryAt > Date.now()) return;
     setSuggestions([]);
     setBusy(true);
     setReading(true);
@@ -525,7 +528,7 @@ export function Disposal() {
                         fullWidth={mobile}
                         size={mobile ? 'md' : 'sm'}
                         variant="light"
-                        disabled={busy || retryAt > 0 || !selectedPhotos.length}
+                        disabled={busy || quotaExhausted || retryAt > 0 || !selectedPhotos.length}
                         aria-busy={reading}
                         aria-describedby={reading ? undefined : quotaId}
                         leftSection={
@@ -610,11 +613,32 @@ export function Disposal() {
                     </>
                   )}
                 </Stack>
-                {retryAt > 0 && (
-                  <Alert color="orange" role="alert" title="OpenRouter ใช้งานไม่ได้ในขณะนี้">
-                    ถึงขีดจำกัดของรุ่นฟรี กรุณากรอกเองหรือรอประมาณ{' '}
-                    {Math.max(1, Math.ceil((retryAt - Date.now()) / 1000))} วินาที
-                    จนกดอ่านอีกครั้งได้ ระบบจะไม่ส่งซ้ำเองหรือเปลี่ยนเป็นแบบเสียเงิน
+                {(quotaExhausted || retryAt > 0) && (
+                  <Alert
+                    color="orange"
+                    role="alert"
+                    title={quotaExhausted ? 'โควต้าอ่านรูปวันนี้หมดแล้ว' : 'AI อ่านรูปไม่ได้ชั่วคราว'}
+                  >
+                    <Stack gap="xs" align="flex-start">
+                      <Text size="sm">
+                        {quotaExhausted
+                          ? 'กรอกข้อมูลเองได้ หรือรอให้โควต้ารอบใหม่เปิด'
+                          : 'ถึงขีดจำกัดการใช้งาน กรุณารอสักครู่แล้วลองอีกครั้ง หรือกรอกข้อมูลเอง'}
+                      </Text>
+                      {can('USER_MANAGE') && (
+                        <Button
+                          component="a"
+                          href="/admin-permissions#ocr-settings"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          size="xs"
+                          variant="light"
+                          color="orange"
+                        >
+                          เปลี่ยนโมเดล
+                        </Button>
+                      )}
+                    </Stack>
                   </Alert>
                 )}
                 {suggestions.map((item, index) => (

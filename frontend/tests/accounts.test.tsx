@@ -81,6 +81,13 @@ beforeEach(() => {
   transport.mockImplementation(async (input, options) => {
     const path = String(input);
     const url = new URL(path, 'http://fixture.invalid');
+    if (url.pathname === '/api/admin/ocr') {
+      const first = { id: 'example/first:free', name: 'First' };
+      const second = { id: 'example/second:free', name: 'Second' };
+      if (options?.method === 'POST')
+        return Response.json({ provider: 'OpenRouter', canActivate: true, models: [first, second] });
+      return Response.json({ model: options?.method === 'PUT' ? second : first });
+    }
     if (['/api/loan-pickup-times', '/api/return-times'].includes(url.pathname)) {
       const slots: Array<{ time: string; enabled: boolean }> =
         options?.method === 'PUT'
@@ -616,4 +623,21 @@ it('checks a staff path in preview without opening the real page', async () => {
   await actor.click(screen.getByRole('button', { name: 'ตรวจสิทธิ์' }));
   expect(screen.getByText(/บัญชีนี้ไม่มีสิทธิ์เปิดหน้า/)).toBeTruthy();
   expect(transport).toHaveBeenCalledTimes(1);
+});
+
+
+it('selects the primary OCR model from the saved key on the admin page', async () => {
+  const user = userEvent.setup();
+  mount(<AdminPermissionsPage />);
+  await user.click(await screen.findByRole('button', { name: 'เลือกโมเดลจากคีย์ที่บันทึกไว้' }));
+  await user.click(await screen.findByRole('combobox', { name: 'โมเดลฟรีที่รองรับรูปภาพ' }));
+  await user.click(await screen.findByRole('option', { name: 'Second' }));
+  await user.click(screen.getByRole('button', { name: 'ยืนยันใช้เป็นโมเดลหลัก' }));
+  await screen.findByText('โมเดลหลัก: Second');
+  expect(transport.mock.calls.filter(([url, options]) =>
+    String(url) === '/api/admin/ocr' && ['POST', 'PUT'].includes(options?.method ?? '')
+  ).map(([, options]) => JSON.parse(String(options?.body)))).toEqual([
+    { useSavedKey: true },
+    { useSavedKey: true, modelId: 'example/second:free' },
+  ]);
 });
