@@ -59,7 +59,9 @@ vi.mock('../src/features/auth/auth-provider', () => ({
           rows = [{ ...options.body.entry, id: 'new', revision: '1' }, ...rows];
           return { ok: true };
         }
-        if (path === '/api/sheets/disposal') return { entries: rows, canReadLabel: true };
+        if (path === '/api/sheets/disposal') {
+          return { entries: rows, canReadLabel: true, labelModelName: 'Particle 1 (ฟรี)' };
+        }
         return {
           rows: [
             ['เลขครุภัณฑ์', 'ชื่ออุปกรณ์', 'ที่ตั้ง'],
@@ -200,7 +202,7 @@ it('scans two photos, retries after replacing a photo, and waits on the free quo
   );
   await user.click(await screen.findByRole('checkbox', { name: 'อ่านรูป 3' }));
   const readButton = await screen.findByRole('button', {
-    name: 'ตรวจด้วย AI (2 รูป)',
+    name: 'ตรวจด้วย Particle 1 (ฟรี) (2 รูป)',
   });
   expect(readButton.style.fontWeight).toBe('');
   expect(readButton.style.backgroundImage).toContain('linear-gradient');
@@ -241,7 +243,7 @@ it('scans two photos, retries after replacing a photo, and waits on the free quo
   await screen.findByAltText('รูปหลักฐาน 3');
   expect(screen.queryByLabelText('ใส่ข้อความลงช่อง (Serial Number)')).toBeNull();
   expect(field).toHaveProperty('value', 'IQI-CAM-6008023A');
-  const reread = screen.getByRole('button', { name: 'ตรวจด้วย AI (2 รูป)' });
+  const reread = screen.getByRole('button', { name: 'ตรวจด้วย Particle 1 (ฟรี) (2 รูป)' });
   quotaLimited = true;
   await user.click(reread);
   await screen.findByText('OpenRouter ใช้งานไม่ได้ในขณะนี้');

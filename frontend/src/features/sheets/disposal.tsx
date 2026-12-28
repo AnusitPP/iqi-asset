@@ -64,7 +64,11 @@ export function Disposal() {
     queryFn: async ({ signal }) =>
       api.request(
         disposalPath,
-        z.object({ entries: z.array(entrySchema), canReadLabel: z.boolean().optional() }),
+        z.object({
+          entries: z.array(entrySchema),
+          canReadLabel: z.boolean().optional(),
+          labelModelName: z.string().optional(),
+        }),
         { signal },
       ),
     enabled: !!user?.id,
@@ -593,7 +597,7 @@ export function Disposal() {
                                 verticalAlign: 'middle',
                               }}
                             />
-                            ตรวจด้วย AI
+                            ตรวจด้วย {list.data.labelModelName ?? 'AI'}
                           </>
                         )}{' '}
                         ({selectedPhotos.length} รูป)
@@ -603,10 +607,6 @@ export function Disposal() {
                           ? `โควตาวันนี้เหลือ ${remainingQuota} ครั้ง`
                           : 'ยังดูโควตาวันนี้ไม่ได้'}
                       </span>
-                      <Text size="sm" c="dimmed">
-                        เลือกเฉพาะรูปของครุภัณฑ์ชิ้นเดียว รูปที่เลือกจะส่งให้ OpenRouter
-                        อ่านพร้อมกันในคำขอเดียว
-                      </Text>
                     </>
                   )}
                 </Stack>

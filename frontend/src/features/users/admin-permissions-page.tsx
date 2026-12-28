@@ -9,6 +9,7 @@ import { LoadingIndicator } from '@/components/ui/feedback';
 import { useAuthSession } from '@/features/auth/auth-provider';
 import { useUnsavedChangesGuard } from '@/hooks/use-unsaved';
 import { usersService } from '@/services/users.service';
+import { OcrSettings } from './ocr-settings';
 import { PickupTimeSettings } from './pickup-time-settings';
 import type { AccountUser } from '@/types/account';
 
@@ -50,6 +51,7 @@ export function AdminPermissionsPage() {
           />
         )}
         {selected && <PermissionsForm key={selected.id} user={selected} />}
+        <OcrSettings />
         <PickupTimeSettings kind="pickup" />
         <PickupTimeSettings kind="return" />
       </Stack>

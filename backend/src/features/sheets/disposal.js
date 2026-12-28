@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { createOcrSettings } from './ocr-settings.js';
 import sharp from 'sharp';
 import { requirePermission } from '../auth/middleware/require-permission.js';
 import { throwHttpError as fail } from '../../core/errors/errors.js';
@@ -65,7 +66,7 @@ async function read(adapter) {
 }
 
 const labelFields = ['number', 'code', 'name', 'serial', 'brand', 'model'];
-async function readAssetLabel(photos, apiKey, setRetryAfter) {
+async function readAssetLabel(photos, apiKey, modelId, setRetryAfter) {
   if (!Array.isArray(photos) || photos.length < 1 || photos.length > 6)
     fail(400, 'กรุณาเลือกภาพตั้งแต่ 1 ถึง 6 รูป');
   const parts = [];
@@ -92,7 +93,7 @@ async function readAssetLabel(photos, apiKey, setRetryAfter) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + apiKey },
       body: JSON.stringify({
-        model: 'particle-ai/particle-1:free',
+        model: modelId,
         provider: {
           require_parameters: true,
           allow_fallbacks: false,
@@ -187,8 +188,8 @@ async function readAssetLabel(photos, apiKey, setRetryAfter) {
   }
 }
 
-export function registerDisposalRoutes(app, adapter, photoStore) {
-  const openRouterKey = process.env.OPENROUTER_API_KEY?.trim();
+export function registerDisposalRoutes(app, adapter, photoStore, appSecret) {
+  const ocr = createOcrSettings(adapter, appSecret);
   let pending = Promise.resolve();
   const route = (fn) => async (req, res, next) => {
     try {
@@ -198,14 +199,26 @@ export function registerDisposalRoutes(app, adapter, photoStore) {
       next(error);
     }
   };
+  app.get('/api/admin/ocr', requirePermission('USER_MANAGE'), route(async (_req, res) => {
+    const active = await ocr.read();
+    res.json({ model: active?.model ?? null });
+  }));
+  app.post('/api/admin/ocr', requirePermission('USER_MANAGE'), route(async (req, res) => {
+    res.json({ provider: 'OpenRouter', models: await ocr.inspect(req.body?.key) });
+  }));
+  app.put('/api/admin/ocr', requirePermission('USER_MANAGE'), route(async (req, res) => {
+    res.json({ model: await ocr.save(req.body?.key, req.body?.modelId) });
+  }));
   app.get(
     path,
     requirePermission('SHEETS_VIEW'),
     route(async (_req, res) => {
       const { entries } = await read(adapter);
+      const active = await ocr.read().catch(() => null);
       res.json({
         entries: entries.map(({ entry }) => entry),
-        canReadLabel: Boolean(openRouterKey),
+        canReadLabel: Boolean(active),
+        labelModelName: active?.model.name,
       });
     }),
   );
@@ -223,10 +236,11 @@ export function registerDisposalRoutes(app, adapter, photoStore) {
     path + '/ocr-quota',
     requirePermission('SHEETS_VIEW', 'SHEETS_ADD'),
     route(async (_req, res) => {
-      if (!openRouterKey) return res.json({ quota: null });
+      const active = await ocr.read();
+      if (!active) return res.json({ quota: null });
       try {
         const response = await fetch('https://openrouter.ai/api/v1/key', {
-          headers: { Authorization: 'Bearer ' + openRouterKey },
+          headers: { Authorization: 'Bearer ' + active.key },
           signal: AbortSignal.timeout(5000),
         });
         const quota = response.ok ? (await response.json()).data?.free_model_daily_requests : null;
@@ -248,11 +262,13 @@ export function registerDisposalRoutes(app, adapter, photoStore) {
     path + '/read-label',
     requirePermission('SHEETS_VIEW', 'SHEETS_ADD'),
     route(async (req, res) => {
-      if (!openRouterKey) fail(503, 'ยังไม่ได้ตั้งค่า OpenRouter ในสภาพแวดล้อมนี้');
+      const active = await ocr.read();
+      if (!active) fail(503, 'ยังไม่ได้ตั้งค่า OpenRouter ในสภาพแวดล้อมนี้');
       res.json({
         suggestions: await readAssetLabel(
           req.body?.photos ?? (req.body?.photo === undefined ? [] : [req.body.photo]),
-          openRouterKey,
+          active.key,
+          active.model.id,
           (retryAfter) => res.set('Retry-After', retryAfter),
         ),
       });

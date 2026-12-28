@@ -1,0 +1,81 @@
+import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:crypto';
+import { throwHttpError as fail } from '../../core/errors/errors.js';
+
+const setting = 'iqi-disposal-ocr';
+const origin = 'https://openrouter.ai/api/v1';
+const defaultModel = { id: 'particle-ai/particle-1:free', name: 'Particle 1 (ฟรี)' };
+
+async function inspect(key) {
+  if (typeof key !== 'string' || !/^sk-or-v1-[a-f0-9]{64}$/i.test(key))
+    fail(400, 'ระบบอ่านรูปรองรับคีย์ OpenRouter กรุณาตรวจรูปแบบคีย์');
+  const headers = { Authorization: 'Bearer ' + key };
+  const request = (path) => fetch(origin + path, { headers, signal: AbortSignal.timeout(6000) });
+  try {
+    const identity = await request('/key');
+    if ([401, 403].includes(identity.status)) fail(400, 'OpenRouter ไม่ยอมรับคีย์นี้');
+    if (!identity.ok) fail(502, 'ตรวจคีย์ OpenRouter ไม่สำเร็จ กรุณาลองอีกครั้ง');
+    const response = await request('/models/user');
+    if (!response.ok) fail(502, 'โหลดรายชื่อโมเดลจาก OpenRouter ไม่สำเร็จ');
+    const { data } = await response.json();
+    return data
+      .filter(
+        (model) =>
+          typeof model.id === 'string' &&
+          model.id.endsWith(':free') &&
+          typeof model.name === 'string' &&
+          model.name &&
+          model.architecture?.input_modalities?.includes('image') &&
+          model.architecture?.output_modalities?.includes('text') &&
+          ['prompt', 'completion'].every((field) => Number(model.pricing?.[field]) === 0),
+      )
+      .map(({ id, name }) => ({ id, name }));
+  } catch (error) {
+    if (error.status) throw error;
+    fail(502, 'เชื่อมต่อ OpenRouter ไม่สำเร็จ กรุณาลองอีกครั้ง');
+  }
+}
+
+export function createOcrSettings(adapter, appSecret) {
+  const defaultKey = process.env.OPENROUTER_API_KEY?.trim();
+  const encryptionKey =
+    appSecret && createHmac('sha256', appSecret).update('iqi:disposal-ocr:v1').digest();
+  const aad = Buffer.from('iqi:disposal-ocr:v1');
+
+  return {
+    inspect,
+    async read() {
+      const stored = await adapter.readSpreadsheetSetting(setting);
+      if (!stored) return defaultKey ? { key: defaultKey, model: defaultModel } : null;
+      if (!encryptionKey) fail(503, 'ระบบยังไม่ได้ตั้งค่าการเข้ารหัสคีย์ AI');
+      try {
+        const [iv, tag, ciphertext] = stored
+          .split('.')
+          .map((part) => Buffer.from(part, 'base64url'));
+        const decipher = createDecipheriv('aes-256-gcm', encryptionKey, iv, { authTagLength: 16 });
+        decipher.setAAD(aad);
+        decipher.setAuthTag(tag);
+        return JSON.parse(Buffer.concat([decipher.update(ciphertext), decipher.final()]));
+      } catch {
+        fail(503, 'เปิดการตั้งค่า AI ไม่สำเร็จ กรุณาบันทึกคีย์ใหม่');
+      }
+    },
+    async save(key, modelId) {
+      if (!encryptionKey) fail(503, 'ระบบยังไม่ได้ตั้งค่าการเข้ารหัสคีย์ AI');
+      adapter.assertReportWriteAllowed();
+      const model = (await inspect(key)).find(({ id }) => id === modelId);
+      if (!model) fail(400, 'กรุณาเลือกโมเดลฟรีที่รองรับรูปภาพ');
+      const iv = randomBytes(12);
+      const cipher = createCipheriv('aes-256-gcm', encryptionKey, iv);
+      cipher.setAAD(aad);
+      const ciphertext = Buffer.concat([
+        cipher.update(JSON.stringify({ key, model })),
+        cipher.final(),
+      ]);
+      await adapter.writeSpreadsheetSetting(
+        setting,
+        [iv, cipher.getAuthTag(), ciphertext].map((part) => part.toString('base64url')).join('.'),
+      );
+      return model;
+    },
+  };
+}
