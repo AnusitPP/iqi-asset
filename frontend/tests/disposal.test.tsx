@@ -43,7 +43,7 @@ vi.mock('../src/features/auth/auth-provider', () => ({
         options?: { body?: { entry?: Entry; photos?: string[] } },
       ) => {
         if (path.endsWith('/ocr-quota'))
-          return { quota: { used: scannedPhotoCounts.length, limit: 50 } };
+          return { quota: { used: scannedPhotoCounts.length === 3 ? 50 : scannedPhotoCounts.length, limit: 50 } };
         if (path.endsWith('/read-label')) {
           scannedPhotoCounts.push(options?.body?.photos?.length ?? 0);
           if (waitForRead) await waitForRead;
@@ -246,7 +246,10 @@ it('scans two photos, retries after replacing a photo, and waits on the free quo
   const reread = screen.getByRole('button', { name: 'ตรวจด้วย Particle 1 (ฟรี) (2 รูป)' });
   quotaLimited = true;
   await user.click(reread);
-  await screen.findByText('OpenRouter ใช้งานไม่ได้ในขณะนี้');
+  await screen.findByText('AI อ่านรูปไม่ได้ชั่วคราว');
+  expect(screen.getByRole('link', { name: 'เปลี่ยนโมเดล' }).getAttribute('href')).toBe(
+    '/admin-permissions#ocr-settings',
+  );
   const tryAgain = screen.getByRole('button', { name: 'กรุณาลองอีกครั้ง (2 รูป)' });
   expect(tryAgain).toHaveProperty('disabled', true);
   expect(tryAgain.style.backgroundSize).toBe('0% 100%, 100% 100%');
@@ -258,4 +261,6 @@ it('scans two photos, retries after replacing a photo, and waits on the free quo
   await user.click(tryAgain);
   await screen.findByLabelText('ใส่ข้อความลงช่อง (Serial Number)');
   expect(scannedPhotoCounts).toEqual([2, 2, 2]);
+  await screen.findByText('โควต้าอ่านรูปวันนี้หมดแล้ว');
+  expect(screen.getByRole('button', { name: /อ่านสำเร็จ/ })).toHaveProperty('disabled', true);
 }, 12000);

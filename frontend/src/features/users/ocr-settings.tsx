@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, Button, Paper, PasswordInput, Select, Stack, Text } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
@@ -28,8 +28,11 @@ export function OcrSettings() {
     queryFn: ({ signal }) => api.request(path, settingsSchema, { signal }),
   });
   const inspect = useMutation({
-    mutationFn: () =>
-      api.request(path, inspectionSchema, { method: 'POST', body: { key: key.trim(), provider } }),
+    mutationFn: (useSavedKey: boolean) =>
+      api.request(path, inspectionSchema, {
+        method: 'POST',
+        body: useSavedKey ? { useSavedKey } : { key: key.trim(), provider },
+      }),
     onSuccess: ({ models, provider: checkedProvider }) => {
       setNeedsProvider(checkedProvider === null);
       setModelId(
@@ -41,7 +44,9 @@ export function OcrSettings() {
     mutationFn: () =>
       api.request(path, settingsSchema, {
         method: 'PUT',
-        body: { key: key.trim(), modelId, provider: inspect.data?.provider },
+        body: inspect.variables
+          ? { useSavedKey: true, modelId }
+          : { key: key.trim(), modelId, provider: inspect.data?.provider },
       }),
     onSuccess: (data) => {
       client.setQueryData(queryKey, data);
@@ -57,9 +62,13 @@ export function OcrSettings() {
   const busy = inspect.isPending || save.isPending;
   const models = inspect.data?.models ?? [];
   const error = inspect.error ?? save.error;
+  useEffect(() => {
+    if (window.location.hash === '#ocr-settings')
+      document.getElementById('ocr-settings')?.scrollIntoView();
+  }, []);
 
   return (
-    <Paper withBorder radius="lg" p="lg">
+    <Paper id="ocr-settings" withBorder radius="lg" p="lg">
       <Stack gap="sm">
         <Text fw={600}>โมเดล AI สำหรับอ่านรูปครุภัณฑ์</Text>
         <Text size="sm">
@@ -71,6 +80,19 @@ export function OcrSettings() {
                 ? `โมเดลหลัก: ${active.data.model.name}`
                 : 'ยังไม่ได้ตั้งค่าโมเดลหลัก'}
         </Text>
+        {active.data?.model && (
+          <Button
+            variant="light"
+            onClick={() => {
+              save.reset();
+              inspect.mutate(true);
+            }}
+            loading={inspect.isPending && inspect.variables}
+            disabled={busy || Boolean(key.trim())}
+          >
+            เลือกโมเดลจากคีย์ที่บันทึกไว้
+          </Button>
+        )}
         <PasswordInput
           label="API key"
           autoComplete="off"
@@ -96,8 +118,8 @@ export function OcrSettings() {
         )}
         <Button
           variant="light"
-          onClick={() => inspect.mutate()}
-          loading={inspect.isPending}
+          onClick={() => inspect.mutate(false)}
+          loading={inspect.isPending && !inspect.variables}
           disabled={busy || !key.trim() || (needsProvider && !provider)}
         >
           ตรวจสอบคีย์
