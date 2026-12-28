@@ -73,6 +73,7 @@ vi.mock('../src/features/auth/auth-provider', () => ({
   }),
 }));
 afterEach(() => {
+  localStorage.clear();
   scannedPhotoCounts.length = 0;
   quotaLimited = false;
   waitForRead = undefined;
@@ -116,7 +117,10 @@ it('saves manual disposal rows and exports through the shared A4 PDF', async () 
   expect(search).toHaveProperty('value', 'กล้องวงจรปิด');
   await user.clear(search);
   await user.click(screen.getByText('เพิ่มรายการเสนอจำหน่าย'));
-  expect(screen.getByDisplayValue('IQI')).toBeTruthy();
+  const initialLocation = screen.getByRole('combobox', { name: /^สถานที่จัดเก็บ/ });
+  expect(initialLocation).toHaveProperty('value', 'Auditorium IQI');
+  await user.click(initialLocation);
+  await user.click(await screen.findByRole('option', { name: 'Auditorium IQI' }));
   expect(screen.queryByLabelText('รายละเอียดการชำรุด')).toBeNull();
   expect(screen.queryByLabelText('ตัวอ่านข้อความ')).toBeNull();
   const name = screen.getByLabelText(/^ชื่อครุภัณฑ์/, { selector: 'input' });
@@ -125,6 +129,10 @@ it('saves manual disposal rows and exports through the shared A4 PDF', async () 
   expect(name).toHaveProperty('value', 'กล้องวงจรปิด');
   await user.type(await screen.findByLabelText(/^เลขครุภัณฑ์/), '๐๐๑');
   await user.click(await screen.findByText('ใช้ข้อมูลทะเบียน'));
+  const location = screen.getByRole('combobox', { name: /^สถานที่จัดเก็บ/ });
+  await user.clear(location);
+  await user.type(location, 'ห้องเก็บอุปกรณ์');
+  expect(location).toHaveProperty('value', 'ห้องเก็บอุปกรณ์');
   await user.click(screen.getByText('บันทึกและเพิ่มถัดไป'));
   await waitFor(() => expect(rows).toHaveLength(2));
   await user.type(screen.getByLabelText(/^เลขครุภัณฑ์/), '001');
@@ -136,10 +144,10 @@ it('saves manual disposal rows and exports through the shared A4 PDF', async () 
     screen.getByLabelText(/^ชื่อครุภัณฑ์/, { selector: 'input' }),
     'เครื่องพบนอกทะเบียน',
   );
-  expect(screen.getByDisplayValue('IQI')).toBeTruthy();
+  expect(screen.getByRole('combobox', { name: /^สถานที่จัดเก็บ/ })).toHaveProperty('value', 'ห้องเก็บอุปกรณ์');
   await user.click(screen.getByText('ยืนยันบันทึก'));
   await within(screen.getByRole('table', { name: 'ตารางรายการครุภัณฑ์' })).findByText('NEW-003');
-  expect(rows.find((row) => row.number === 'NEW-003')?.location).toBe('IQI');
+  expect(rows.find((row) => row.number === 'NEW-003')?.location).toBe('ห้องเก็บอุปกรณ์');
   await user.click(screen.getByRole('button', { name: 'เพิ่มรายการเสนอจำหน่าย' }));
   for (const name of ['รายการไม่ติดป้าย 1', 'รายการไม่ติดป้าย 2']) {
     await user.type(screen.getByLabelText(/^ชื่อครุภัณฑ์/, { selector: 'input' }), name);

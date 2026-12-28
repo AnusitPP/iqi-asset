@@ -41,6 +41,14 @@ const labelChoices = labelFields.options.map((value) => ({ value, label: labels[
 const suggestionSchema = z.object({ field: labelFields, text: z.string().min(1).max(150) });
 type Suggestion = z.infer<typeof suggestionSchema>;
 const optional = ['code', 'serial', 'brand', 'model'];
+const defaultLocation = 'Auditorium IQI';
+function lastDisposalLocation(key: string) {
+  try {
+    return localStorage.getItem(key)?.trim().slice(0, 150) || defaultLocation;
+  } catch {
+    return defaultLocation;
+  }
+}
 const disposalPath = '/api/sheets/disposal';
 const entrySchema = z.object({
   ...(Object.fromEntries(fields.map((field) => [field, z.string()])) as Record<
@@ -80,6 +88,11 @@ export function Disposal() {
   });
   const [headers = [], ...rows] = registry.data?.rows ?? [];
   const items = list.data?.entries ?? [];
+  const locationPreference = `disposal:last-location:${user?.id ?? ''}`;
+  const knownLocations = [...new Set([
+    defaultLocation,
+    ...items.map((item) => item.location.trim()).filter(Boolean),
+  ])];
   const knownNames = [...new Set(items.map((item) => item.name.trim()).filter(Boolean))].sort(
     (a, b) => a.localeCompare(b, 'th'),
   );
@@ -170,7 +183,7 @@ export function Disposal() {
         serial: '',
         brand: '',
         model: '',
-        location: 'IQI',
+        location: lastDisposalLocation(locationPreference),
         condition: 'ชำรุด',
         date: bangkokIsoDate(),
         inspector: user?.name ?? '',
@@ -209,6 +222,13 @@ export function Disposal() {
           entry: next,
         },
       });
+      if (!previous && next?.location.trim()) {
+        try {
+          localStorage.setItem(locationPreference, next.location.trim());
+        } catch {
+          // A blocked preference store does not affect the saved disposal record.
+        }
+      }
       await list.refetch();
       if (again) open();
       else setDraft(undefined);
@@ -745,16 +765,27 @@ export function Disposal() {
                   {fields
                     .slice(1)
                     .map((field) =>
-                      field === 'name' ? (
+                      field === 'name' || field === 'location' ? (
                         <Autocomplete
                           key={field}
-                          label={labels.name}
+                          label={labels[field]}
                           required
-                          value={draft.name}
+                          value={draft[field]}
                           maxLength={150}
-                          onChange={(name) => setDraft({ ...draft, name })}
+                          onChange={(value) => setDraft({ ...draft, [field]: value })}
                           comboboxProps={{ withinPortal: false }}
-                          data={knownNames}
+                          data={field === 'location' ? knownLocations : knownNames}
+                          filter={
+                            field === 'location'
+                              ? ({ options, search, limit }) => {
+                                  if (knownLocations.includes(search)) return options.slice(0, limit);
+                                  const query = search.trim().toLocaleLowerCase('th');
+                                  return options.filter((option) =>
+                                    'label' in option && option.label.toLocaleLowerCase('th').includes(query),
+                                  ).slice(0, limit);
+                                }
+                              : undefined
+                          }
                           limit={8}
                         />
                       ) : (
