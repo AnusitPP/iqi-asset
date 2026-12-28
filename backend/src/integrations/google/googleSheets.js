@@ -482,16 +482,17 @@ export class GoogleSheets {
       { range: `${quote(title)}!${column}${row}`, values: [[comment]] },
     ];
   }
-  async readPickupSlots(kind = 'pickup') {
+  async readSpreadsheetSetting(metadataKey) {
     const { data } = await this.api.spreadsheets.get({
       spreadsheetId: this.config.spreadsheetId,
       fields: 'developerMetadata(metadataKey,metadataValue)',
     });
-    const setting = data.developerMetadata?.find(
-      (item) => item.metadataKey === appointmentKeys[kind],
-    );
+    return data.developerMetadata?.find((item) => item.metadataKey === metadataKey)?.metadataValue;
+  }
+  async readPickupSlots(kind = 'pickup') {
+    const setting = await this.readSpreadsheetSetting(appointmentKeys[kind]);
     const slots = new Map(PICKUP_TIMES.map((time) => [time, !setting]));
-    for (const entry of setting?.metadataValue.split(',') ?? []) {
+    for (const entry of setting?.split(',') ?? []) {
       const disabled = entry.startsWith('!');
       const time = disabled ? entry.slice(1) : entry;
       if (PICKUP_TIME_PATTERN.test(time)) slots.set(time, !disabled);
@@ -506,7 +507,12 @@ export class GoogleSheets {
       .map((slot) => slot.time);
   }
   async writePickupSlots(slots, kind = 'pickup') {
-    const metadataKey = appointmentKeys[kind];
+    await this.writeSpreadsheetSetting(
+      appointmentKeys[kind],
+      slots.map(({ time, enabled }) => (enabled ? time : `!${time}`)).join(',') || 'closed',
+    );
+  }
+  async writeSpreadsheetSetting(metadataKey, metadataValue) {
     await this.api.spreadsheets.batchUpdate({
       spreadsheetId: this.config.spreadsheetId,
       requestBody: {
@@ -520,9 +526,7 @@ export class GoogleSheets {
             createDeveloperMetadata: {
               developerMetadata: {
                 metadataKey,
-                metadataValue:
-                  slots.map(({ time, enabled }) => (enabled ? time : `!${time}`)).join(',') ||
-                  'closed',
+                metadataValue,
                 location: { spreadsheet: true },
                 visibility: 'DOCUMENT',
               },

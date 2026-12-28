@@ -81,7 +81,7 @@ export function createApp(service, config) {
   });
   registerMailRoutes(app, { lendingLedger, readStaffNicknames });
   registerSheetsRoutes(app, { adapter: service.adapter, catalogEditor });
-  registerDisposalRoutes(app, service.adapter, photoStore);
+  registerDisposalRoutes(app, service.adapter, photoStore, config.appSecret);
   registerLoansRoutes(app, {
     lendingLedger,
     loanRequests,

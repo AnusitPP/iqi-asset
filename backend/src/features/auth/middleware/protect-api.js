@@ -24,6 +24,7 @@ export function protectApi(req, res, next) {
     else if (hasPermission(req.user, 'USER_MANAGE')) permission = 'USER_MANAGE';
     else permission = path === '/api/return-times' ? 'RETURN_CREATE' : 'LOAN_CREATE';
   } else if (path.startsWith('/api/catalog-photos/')) permission = 'LOAN_CREATE';
+  else if (path === '/api/admin/ocr') permission = 'USER_MANAGE';
   else if (path.startsWith('/api/sheets/')) permission = 'SHEETS_VIEW';
   else if (path === '/api/mail/send' || path === '/api/mail/preview' || path === '/api/mail/mockup')
     permission = 'MAIL_VIEW';
