@@ -3,6 +3,7 @@ import { throwHttpError as fail } from '../../core/errors/errors.js';
 
 const setting = 'iqi-disposal-ocr';
 const origin = 'https://openrouter.ai/api/v1';
+export const geminiModelId = 'models/gemini-3.1-flash-lite';
 const defaultModel = { id: 'particle-ai/particle-1:free', name: 'Particle 1 (ฟรี)' };
 
 const providers = {
@@ -14,7 +15,7 @@ const providers = {
   OpenAI: ['https://api.openai.com/v1/models', 'Authorization'],
 };
 
-async function inspect(key, selectedProvider) {
+async function inspect(key, selectedProvider, canConfirmGemini = false) {
   if (typeof key !== 'string' || !/^[A-Za-z0-9._-]{8,512}$/.test(key))
     fail(400, 'กรุณาตรวจรูปแบบ API key');
   const detected = key.startsWith('sk-or-')
@@ -55,7 +56,16 @@ async function inspect(key, selectedProvider) {
               .filter((item) => item.supportedGenerationMethods?.includes('generateContent'))
               .map(({ name, displayName }) => ({ id: name, name: displayName || name }))
           : data.map(({ id }) => ({ id, name: id }));
-      return { provider, models: available, canActivate: false };
+      const confirmationModel =
+        provider === 'Gemini' &&
+        canConfirmGemini &&
+        available.find(({ id }) => id === geminiModelId);
+      return {
+        provider,
+        models: available,
+        canActivate: false,
+        confirmableModelId: confirmationModel ? confirmationModel.id : undefined,
+      };
     }
     const free = data
       .filter(
@@ -103,17 +113,30 @@ export function createOcrSettings(adapter, appSecret) {
         fail(503, 'เปิดการตั้งค่า AI ไม่สำเร็จ กรุณาบันทึกคีย์ใหม่');
       }
     },
-    async save(key, modelId, provider) {
+    async save(key, modelId, provider, confirmedBy) {
       if (!encryptionKey) fail(503, 'ระบบยังไม่ได้ตั้งค่าการเข้ารหัสคีย์ AI');
       adapter.assertReportWriteAllowed();
-      const inspection = await inspect(key, provider);
-      const model = inspection.canActivate && inspection.models.find(({ id }) => id === modelId);
+      const inspection = await inspect(key, provider, Boolean(confirmedBy));
+      const eligible =
+        inspection.canActivate ||
+        (inspection.confirmableModelId && inspection.confirmableModelId === modelId);
+      const model = eligible && inspection.models.find(({ id }) => id === modelId);
       if (!model) fail(400, 'กรุณาเลือกโมเดลฟรีที่รองรับรูปภาพ');
       const iv = randomBytes(12);
       const cipher = createCipheriv('aes-256-gcm', encryptionKey, iv);
       cipher.setAAD(aad);
       const ciphertext = Buffer.concat([
-        cipher.update(JSON.stringify({ key, model })),
+        cipher.update(
+          JSON.stringify({
+            key,
+            model,
+            provider: inspection.provider,
+            ...(inspection.provider === 'Gemini' && {
+              confirmedBy,
+              confirmedAt: new Date().toISOString(),
+            }),
+          }),
+        ),
         cipher.final(),
       ]);
       await adapter.writeSpreadsheetSetting(
