@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { Tooltip, Anchor, Box, UnstyledButton, Badge, Image, Menu } from '@mantine/core';
+import { Tooltip, Anchor, Box, UnstyledButton, Badge, Menu } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { myRequestsSchema } from '@/types/account';
 import { pendingRequestCounts } from '@/features/my-requests/pending-counts';
@@ -124,14 +124,14 @@ export function AppSidebar({
           onClick={navigate}
           aria-label="Asset Checker หน้าหลัก"
         >
-          <Image
-            src={collapsed ? '/icon.png' : '/assets/images/step-cmu-logo.png'}
-            alt={collapsed ? '' : 'STeP CMU'}
-            className="portal-brand-mark"
-            w={collapsed ? 40 : '100%'}
-            h={collapsed ? 40 : 'auto'}
-            fit="contain"
-          />
+          <span className="portal-brand-mark" role="img" aria-label="STeP CMU" />
+          {!collapsed && (
+            <span className="portal-brand-text">
+              <strong>Asset Management</strong>
+              <span className="portal-brand-description">ระบบบริหารจัดการครุภัณฑ์</span>
+              <span>ยืม • คืน • ตรวจสอบ</span>
+            </span>
+          )}
         </Anchor>
       </Box>
       <Box

@@ -86,16 +86,69 @@ body {
 }
 .portal-brand {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
+  align-items: center;
+  gap: 10px;
   min-width: 0;
   flex: 1;
+}
+.portal-brand-text {
+  position: relative;
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  padding-inline-start: 10px;
+  line-height: 1.35;
+  color: #687581;
+  font-size: 11px;
+}
+.portal-brand-text::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block: 0;
+  margin-block: auto;
+  width: 1px;
+  height: 52px;
+  background: #aeb5bd;
+}
+.portal-brand-description {
+  font-weight: 700;
+}
+.portal-brand-text strong {
+  color: #252a31;
+  font-size: 15px;
+  font-weight: 700;
 }
 .portal-brand-mark {
   flex-shrink: 0;
   display: block;
   max-width: 100%;
+  width: 56px;
+  aspect-ratio: 822 / 446;
+  background: url('/assets/images/step-cmu-logo.png') 62.51% 0 / 394.65% 193.5% no-repeat;
+  /* Keep the three stripes from the full STeP wordmark. */
+  clip-path: polygon(
+    43% 0,
+    100% 0,
+    94% 17%,
+    36% 17%,
+    43% 0,
+    26% 39%,
+    100% 39%,
+    92% 59%,
+    17% 59%,
+    26% 39%,
+    8% 79%,
+    100% 79%,
+    91% 100%,
+    0 100%,
+    8% 79%,
+    26% 39%,
+    43% 0
+  );
+}
+.portal-sidebar-inner.is-collapsed .portal-brand-mark {
+  width: 32px;
 }
 .portal-icon-button {
   display: inline-flex;
