@@ -5,7 +5,6 @@ import { useQuery } from '@tanstack/react-query';
 import { Alert, Button, Group, Paper, Select, Stack, Text, TextInput } from '@mantine/core';
 import { ADMIN_ACCESS_GROUPS } from '@shared/features/auth/permissions.js';
 import { ErrorPopup } from '@/components/core/error-popup';
-import { PageHeader } from '@/components/portal/page-header';
 import { LoadingIndicator } from '@/components/ui/feedback';
 import { allPortalServices, isServiceAllowed } from '@/config/navigation';
 import { useAuthSession } from '@/features/auth/auth-provider';
@@ -46,12 +45,11 @@ export function AccountViewPreview() {
   };
 
   return (
-    <section>
-      <PageHeader
-        title="จำลองมุมมองรายบัญชี"
-        description="เลือกบัญชีเพื่อตรวจสอบเมนูและสิทธิ์ของผู้ใช้โดยไม่สลับบัญชี"
-      />
+    <Paper id="account-view-preview" component="section" withBorder radius="lg" p="lg">
       <Stack maw={760}>
+        <Text component="h2" fw={700}>
+          จำลองมุมมองรายบัญชี
+        </Text>
         <Alert>
           ชื่อบัญชีและสิทธิ์มาจากระบบจริง รายการครุภัณฑ์เป็นตัวอย่างและปิดการทำรายการทั้งหมด
         </Alert>
@@ -138,6 +136,6 @@ export function AccountViewPreview() {
           </>
         )}
       </Stack>
-    </section>
+    </Paper>
   );
 }

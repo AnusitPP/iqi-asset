@@ -5,7 +5,12 @@ import { useQuery } from '@tanstack/react-query';
 import { myRequestsSchema } from '@/types/account';
 import { pendingRequestCounts } from '@/features/my-requests/pending-counts';
 import { ChevronDown, LogOut } from 'lucide-react';
-import { sidebarModules, isServiceAllowed, type PortalService } from '@/config/navigation';
+import {
+  findPortalService,
+  sidebarModules,
+  isServiceAllowed,
+  type PortalService,
+} from '@/config/navigation';
 import { useAuthSession } from '@/features/auth/auth-provider';
 import { useHasUnsavedChanges } from '@/hooks/use-unsaved';
 import { UserAvatar } from '@/components/ui/user-avatar';
@@ -112,6 +117,7 @@ export function AppSidebar({
     refetchInterval: 60_000,
     refetchOnWindowFocus: true,
   });
+  const settings = findPortalService('/settings');
   const pendingCount = canViewApprovals ? pendingRequestCounts(approvals.data?.records).total : 0;
   const navigate = usePortalLinkHandler();
   return (
@@ -141,7 +147,12 @@ export function AppSidebar({
         id={mobile ? 'portal-mobile-navigation' : 'portal-desktop-navigation'}
       >
         {sidebarModules.map((module) => {
-          const services = module.services.filter((service) => isServiceAllowed(service, can));
+          const services = module.services.filter(
+            (service) =>
+              service !== settings &&
+              isServiceAllowed(service, can) &&
+              (!service.inSettings || !can('USER_MANAGE')),
+          );
           if (!services.length) return null;
           const open = groups[module.id] ?? !['it-services', 'other'].includes(module.id);
           const id = `portal-${mobile ? 'mobile' : 'desktop'}-group-${module.id}`;
@@ -180,6 +191,11 @@ export function AppSidebar({
           );
         })}
       </Box>
+      {settings && isServiceAllowed(settings, can) && (
+        <Box className="portal-sidebar-settings">
+          <SidebarItem service={settings} path={path} collapsed={collapsed} />
+        </Box>
+      )}
       <Box className="portal-sidebar-bottom">
         {profile &&
           (setPreviewRole ? (

@@ -13,7 +13,7 @@ import { AuditFilters } from './audit-filters';
 import { AuditList } from './audit-list';
 import { AuditDetailsDialog } from './audit-details-dialog';
 
-export function AuditPage() {
+export function AuditPage({ embedded = false }: { embedded?: boolean } = {}) {
   const { api, can } = useAuthSession();
   const [page, setPage] = useState(0);
   const [query, setQuery] = useState('');
@@ -48,8 +48,8 @@ export function AuditPage() {
   const currentPage = Math.min(page, lastPage);
   return (
     <Box component="section">
-      <Group justify="space-between" align="center" className="dash-heading">
-        <Title order={1}>Audit Log</Title>
+      <Group justify={embedded ? 'end' : 'space-between'} align="center" className="dash-heading">
+        {!embedded && <Title order={1}>Audit Log</Title>}
         <RefreshButton
           loading={audit.isFetching}
           onClick={() => {

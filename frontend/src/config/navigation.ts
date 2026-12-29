@@ -5,6 +5,7 @@ import {
   UsersRound,
   History,
   ShieldCheck,
+  Settings,
   ListChecks,
   Files,
   Mail,
@@ -19,6 +20,7 @@ export type PortalService = {
   permission?: string;
   planned?: boolean;
   external?: boolean;
+  inSettings?: boolean;
 };
 export type PortalModule = {
   id: string;
@@ -142,6 +144,7 @@ export const accountModule: PortalModule = {
       href: '/mail',
       icon: Mail,
       permission: 'MAIL_VIEW',
+      inSettings: true,
     },
     {
       id: 'my-requests',
@@ -157,22 +160,29 @@ export const accountModule: PortalModule = {
       icon: ListChecks,
       permission: 'LOAN_VIEW_ALL',
     },
-    { id: 'users', label: 'ผู้ใช้งาน', href: '/users', icon: UsersRound, permission: 'USER_VIEW' },
     {
-      id: 'admin-permissions',
-      label: 'จัดการสิทธิ์แอดมิน',
-      href: '/admin-permissions',
-      icon: ShieldCheck,
+      id: 'users',
+      label: 'ผู้ใช้งาน',
+      href: '/users',
+      icon: UsersRound,
+      permission: 'USER_VIEW',
+      inSettings: true,
+    },
+    {
+      id: 'settings',
+      label: 'ตั้งค่า',
+      href: '/settings',
+      icon: Settings,
       permission: 'USER_MANAGE',
     },
     {
-      id: 'account-view-preview',
-      label: 'จำลองมุมมองรายบัญชี',
-      href: '/account-view-preview',
-      icon: ShieldCheck,
-      permission: 'USER_MANAGE',
+      id: 'audit',
+      label: 'Audit Log',
+      href: '/audit',
+      icon: History,
+      permission: 'AUDIT_VIEW',
+      inSettings: true,
     },
-    { id: 'audit', label: 'Audit Log', href: '/audit', icon: History, permission: 'AUDIT_VIEW' },
     {
       id: 'sheets',
       label: 'ไฟล์ Google Sheets',

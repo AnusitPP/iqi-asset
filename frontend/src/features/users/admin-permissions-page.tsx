@@ -4,16 +4,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Checkbox, Fieldset, Paper, Select, Stack, Text } from '@mantine/core';
 import { ADMIN_ACCESS_GROUPS } from '@shared/features/auth/permissions.js';
 import { ErrorPopup } from '@/components/core/error-popup';
-import { PageHeader } from '@/components/portal/page-header';
 import { LoadingIndicator } from '@/components/ui/feedback';
 import { useAuthSession } from '@/features/auth/auth-provider';
 import { useUnsavedChangesGuard } from '@/hooks/use-unsaved';
 import { usersService } from '@/services/users.service';
-import { OcrSettings } from './ocr-settings';
-import { PickupTimeSettings } from './pickup-time-settings';
 import type { AccountUser } from '@/types/account';
 
-export function AdminPermissionsPage() {
+export function AdminPermissionsSettings() {
   const { api, can } = useAuthSession();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const admins = useQuery({
@@ -26,12 +23,14 @@ export function AdminPermissionsPage() {
   const records = admins.data?.records ?? [];
   const selected = records.find((user) => user.id === selectedId);
   return (
-    <section>
-      <PageHeader
-        title="จัดการสิทธิ์แอดมิน"
-        description="เลือกแอดมินเพื่อกำหนดหน้าและการดำเนินการที่อนุญาต"
-      />
+    <Paper component="section" withBorder radius="lg" p="lg" aria-labelledby="admin-permissions">
       <Stack maw={660}>
+        <Text id="admin-permissions" component="h2" fw={700}>
+          จัดการสิทธิ์แอดมิน
+        </Text>
+        <Text size="sm" c="dimmed">
+          เลือกแอดมินเพื่อกำหนดหน้าและการดำเนินการที่อนุญาต
+        </Text>
         <ErrorPopup error={admins.error} onRefresh={() => admins.refetch()} />
         {admins.isPending ? (
           <LoadingIndicator />
@@ -51,11 +50,8 @@ export function AdminPermissionsPage() {
           />
         )}
         {selected && <PermissionsForm key={selected.id} user={selected} />}
-        <OcrSettings />
-        <PickupTimeSettings kind="pickup" />
-        <PickupTimeSettings kind="return" />
       </Stack>
-    </section>
+    </Paper>
   );
 }
 

@@ -266,7 +266,7 @@ it('scans two photos, retries after replacing a photo, and waits on the free quo
   await user.click(reread);
   await screen.findByText('AI อ่านรูปไม่ได้ชั่วคราว');
   expect(screen.getByRole('link', { name: 'เปลี่ยนโมเดล' }).getAttribute('href')).toBe(
-    '/admin-permissions#ocr-settings',
+    '/settings#ocr-settings',
   );
   const tryAgain = screen.getByRole('button', { name: 'กรุณาลองอีกครั้ง (2 รูป)' });
   expect(tryAgain).toHaveProperty('disabled', true);

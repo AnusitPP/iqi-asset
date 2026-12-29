@@ -74,7 +74,15 @@ test('OCR settings send keys only to the resolved provider and activate only ver
     settings.save('AQ.example-key', 'models/some-other-model', 'Gemini', 'admin-test'),
     { status: 400 },
   );
-  await settings.save('AQ.example-key', eligibleGemini.confirmableModelId, 'Gemini', 'admin-test');
+  assert.deepEqual(
+    await settings.save(
+      'AQ.example-key',
+      eligibleGemini.confirmableModelId,
+      'Gemini',
+      'admin-test',
+    ),
+    { model: eligibleGemini.models[0], provider: 'Gemini', keySuffix: '-key' },
+  );
   assert.equal((await settings.read()).provider, 'Gemini');
   assert.equal((await settings.read()).confirmedBy, 'admin-test');
   assert.ok(!stored.includes('AQ.example-key'));

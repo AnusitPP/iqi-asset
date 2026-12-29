@@ -7,7 +7,7 @@ import { ErrorPopup } from '@/components/core/error-popup';
 import { PageHeader } from '@/components/portal/page-header';
 import { useSessionTaskGuard } from '@/hooks/use-session-task-guard';
 
-export function MailPage() {
+export function MailPage({ embedded = false }: { embedded?: boolean } = {}) {
   const { api, can } = useAuthSession();
   const isCurrent = useSessionTaskGuard();
   const [email, setEmail] = useState('');
@@ -23,7 +23,13 @@ export function MailPage() {
 
   return (
     <Box component="section">
-      <PageHeader title="ส่งอีเมล" description="แสดงเฉพาะรายการที่ผูกกับอีเมลผู้รับ" />
+      {embedded ? (
+        <Text component="h2" fw={700} mb="sm">
+          ส่งอีเมล
+        </Text>
+      ) : (
+        <PageHeader title="ส่งอีเมล" description="แสดงเฉพาะรายการที่ผูกกับอีเมลผู้รับ" />
+      )}
       <Paper withBorder radius="lg" p="lg" maw={560}>
         <form
           onSubmit={async (event) => {

@@ -13,7 +13,7 @@ import { UserDetailsDialog } from './user-details-dialog';
 
 const emptyFilters: UsersFilters = { search: '', role: '', status: '' };
 const pageSize = 10;
-export function UsersPage() {
+export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
   const { api, can } = useAuthSession();
   const [filters, setFilters] = useState(emptyFilters);
   const [search, setSearch] = useState('');
@@ -44,8 +44,8 @@ export function UsersPage() {
   };
   return (
     <Box component="section">
-      <Group justify="space-between" align="center" className="dash-heading">
-        <Title order={1}>ผู้ใช้งาน</Title>
+      <Group justify={embedded ? 'end' : 'space-between'} align="center" className="dash-heading">
+        {!embedded && <Title order={1}>ผู้ใช้งาน</Title>}
         <RefreshButton
           loading={users.isFetching}
           onClick={() => {
