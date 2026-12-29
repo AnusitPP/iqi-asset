@@ -4,21 +4,25 @@ import { flushSync } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   Alert,
+  Autocomplete,
   Box,
   Button,
   Checkbox,
   Group,
+  Modal,
   NativeSelect,
   Stack,
   Text,
   TextInput,
 } from '@mantine/core';
 import { useAuthSession } from '@/features/auth/auth-provider';
+import { ApiError, getErrorMessage } from '@/lib/api-client';
 import { systemService } from '@/services/system.service';
 import { LoadingIndicator } from '@/components/ui/feedback';
 import { ErrorPopup } from '@/components/core/error-popup';
 import { ReportEntryForm } from './report-entry-form';
 import { ReportManageEntries } from './report-manage-entries';
+import { assetKey } from './disposal-report';
 import styles from './report-preview.module.css';
 
 const initialPageSize = 12;
@@ -58,6 +62,14 @@ export function ReportPreview({
   rowActions?: (rowIndex: number) => ReactNode;
 } = {}) {
   const { api, can } = useAuthSession();
+  const isRegistry = sourceRows === undefined;
+  const canEdit = isRegistry && can('ASSET_EDIT');
+  const canTrash = isRegistry && can('SHEETS_TRASH');
+  const [search, setSearch] = useState('');
+  const [action, setAction] = useState<{ row: ReportRow; kind: 'edit' | 'trash' }>();
+  const [changes, setChanges] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
+  const [actionError, setActionError] = useState('');
   const [page, setPage] = useState(1);
   const [condition, setCondition] = useState('ทั้งหมด');
   const [costFilter, setCostFilter] = useState('ทั้งหมด');
@@ -83,6 +95,7 @@ export function ReportPreview({
     enabled: sourceRows === undefined,
   });
   const layoutKey = JSON.stringify([
+    search,
     condition,
     costFilter,
     grouped,
@@ -163,6 +176,11 @@ export function ReportPreview({
   const records = data
     .map((values, index) => ({ values, number: index + 1 }))
     .filter((row) => row.values.some((value) => value.trim()));
+  const needle = assetKey(search);
+  const nameIndex = headers.indexOf('ชื่ออุปกรณ์');
+  const names = isRegistry
+    ? [...new Set(records.map(({ values }) => (values[nameIndex] ?? '').trim()).filter(Boolean))]
+    : [];
   const conditionIndex = headers.indexOf('สภาพ');
   const costIndex = headers.indexOf('ราคาทุน');
   const rowStatus = (row: ReportRow) => row.values[conditionIndex]?.trim() || 'ไม่ระบุสภาพ';
@@ -172,6 +190,7 @@ export function ReportPreview({
   ];
   const filtered = records.filter(
     (row) =>
+      (!needle || row.values.some((value) => assetKey(value).includes(needle))) &&
       (condition === 'ทั้งหมด' || row.values[conditionIndex] === condition) &&
       ((costFilter !== 'มีราคาทุน' && costFilter !== 'ไม่มีราคาทุน') ||
         (costValue(row.values[costIndex]) !== null) === (costFilter === 'มีราคาทุน')),
@@ -208,7 +227,7 @@ export function ReportPreview({
   const columns = detailColumns.filter(({ source }) => !compact || !hiddenDetails.includes(source));
   const summaryColumns = [
     { key: 'count', label: 'จำนวนรายการ' },
-    { key: 'total', label: 'มูลค่าตามทะเบียน (บาท)' },
+    ...(isRegistry || costIndex >= 0 ? [{ key: 'total', label: 'มูลค่าตามทะเบียน (บาท)' }] : []),
     ...statuses.map((status) => ({ key: `status:${status}`, label: status })),
   ];
   const visibleSummary = summaryColumns.filter(
@@ -261,6 +280,37 @@ export function ReportPreview({
     setOmittedRows([]);
   }
 
+  function openAction(row: ReportRow, kind: 'edit' | 'trash') {
+    setChanges({});
+    setActionError('');
+    setAction({ row, kind });
+  }
+
+  async function submitAction() {
+    if (!action || saving) return;
+    setSaving(true);
+    setActionError('');
+    try {
+      const { row, kind } = action;
+      if (kind === 'edit') {
+        await systemService.editAssetReportEntry(api, row.number + 1, row.values, changes);
+      } else {
+        await systemService.trashAssetReportEntry(api, row.number + 1, row.values);
+        resetSelection();
+      }
+      setAction(undefined);
+      await report.refetch();
+    } catch (error) {
+      if (error instanceof ApiError && [409, 502, 504, 0].includes(error.status)) {
+        setAction(undefined);
+        await report.refetch();
+      }
+      setActionError(getErrorMessage(error));
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function downloadPdf() {
     setPdfError('');
     setGenerating(true);
@@ -309,6 +359,92 @@ export function ReportPreview({
   }
   return (
     <Box mt="lg">
+      {isRegistry && (
+        <Autocomplete
+          mb="md"
+          label="ค้นหารายการ"
+          placeholder="ค้นด้วยชื่ออุปกรณ์ เลขครุภัณฑ์ หรือข้อมูลอื่น"
+          data={names}
+          limit={8}
+          value={search}
+          onChange={(value) => {
+            setSearch(value);
+            resetSelection();
+          }}
+        />
+      )}
+      {actionError && !action && (
+        <Alert color="red" mb="md" role="alert">
+          {actionError}
+        </Alert>
+      )}
+      {(canEdit || canTrash) && (
+        <Modal
+          opened={Boolean(action)}
+          onClose={() => {
+            if (!saving) setAction(undefined);
+          }}
+          withCloseButton={!saving}
+          title={action?.kind === 'edit' ? 'แก้ไขรายการครุภัณฑ์' : 'ยืนยันย้ายรายการไปถัง'}
+        >
+          {action && (
+            <Stack>
+              {action.kind === 'edit' ? (
+                [...fields, extraFields[0]!]
+                  .filter(({ source }) => headers.includes(source))
+                  .map(({ source }) => {
+                    const original = action.row.values[headers.indexOf(source)] ?? '';
+                    return (
+                      <TextInput
+                        key={source}
+                        label={source}
+                        value={changes[source] ?? original}
+                        maxLength={300}
+                        disabled={saving}
+                        inputMode={source === 'ราคาทุน' ? 'decimal' : undefined}
+                        onChange={(event) => {
+                          const value = event.currentTarget.value;
+                          setChanges((previous) => {
+                            const next = { ...previous };
+                            if (value === original) delete next[source];
+                            else next[source] = value;
+                            return next;
+                          });
+                        }}
+                      />
+                    );
+                  })
+              ) : (
+                <>
+                  <Text fw={600}>
+                    {action.row.values[headers.indexOf('เลขครุภัณฑ์')]} ·{' '}
+                    {action.row.values[nameIndex]}
+                  </Text>
+                  <Text size="sm">รายการจะถูกย้ายไปแท็บรายการที่ลบ</Text>
+                </>
+              )}
+              {actionError && (
+                <Alert color="red" role="alert">
+                  {actionError}
+                </Alert>
+              )}
+              <Group justify="end">
+                <Button variant="default" disabled={saving} onClick={() => setAction(undefined)}>
+                  ยกเลิก
+                </Button>
+                <Button
+                  color={action.kind === 'trash' ? 'red' : undefined}
+                  loading={saving}
+                  disabled={action.kind === 'edit' && !Object.keys(changes).length}
+                  onClick={() => void submitAction()}
+                >
+                  {action.kind === 'edit' ? 'ยืนยันบันทึก' : 'ย้ายไปถัง'}
+                </Button>
+              </Group>
+            </Stack>
+          )}
+        </Modal>
+      )}
       <Group justify="space-between" mb="md" align="end">
         <Box>
           <Text fw={600}>พรีวิวตารางรายงาน</Text>
@@ -668,7 +804,33 @@ export function ReportPreview({
                       {interactive &&
                         !customizing &&
                         column.kind === 'asset' &&
-                        rowActions?.(row.number - 1)}
+                        (isRegistry && (canEdit || canTrash) ? (
+                          <Group gap={4} mt={4}>
+                            {canEdit && (
+                              <Button
+                                size="compact-xs"
+                                variant="light"
+                                aria-label={`แก้ไขในรายงาน ${value || row.number}`}
+                                onClick={() => openAction(row, 'edit')}
+                              >
+                                แก้ไข
+                              </Button>
+                            )}
+                            {canTrash && (
+                              <Button
+                                size="compact-xs"
+                                variant="subtle"
+                                color="red"
+                                aria-label={`ลบจากรายงาน ${value || row.number}`}
+                                onClick={() => openAction(row, 'trash')}
+                              >
+                                ลบ
+                              </Button>
+                            )}
+                          </Group>
+                        ) : (
+                          rowActions?.(row.number - 1)
+                        ))}
                       {!customizing &&
                         column.kind === 'name' &&
                         serial &&

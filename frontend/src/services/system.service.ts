@@ -3,6 +3,17 @@ import type { ApiClient } from '@/lib/api-client';
 import { statusSchema } from '@/types/contracts';
 
 export const systemService = {
+  editAssetReportEntry(
+    api: ApiClient,
+    row: number,
+    values: string[],
+    changes: Record<string, string>,
+  ) {
+    return api.request('/api/sheets/asset-report', z.object({ ok: z.literal(true) }), {
+      method: 'PATCH',
+      body: { row, values, changes },
+    });
+  },
   trashAssetReportEntry(api: ApiClient, row: number, values: string[]) {
     return api.request('/api/sheets/asset-report/trash', z.object({ ok: z.literal(true) }), {
       method: 'POST',

@@ -123,9 +123,9 @@ it.each([true, false])(
     );
     if (authenticated) {
       expect(screen.getByText('Home content')).toBeTruthy();
-      expect(
-        screen.getAllByRole('img', { name: 'STeP CMU' }).map((image) => image.getAttribute('src')),
-      ).toEqual(['/assets/images/step-cmu-logo.png']);
+      expect(screen.getByRole('img', { name: 'STeP CMU' }).classList).toContain(
+        'portal-brand-mark',
+      );
       expect(navigation.replace).not.toHaveBeenCalled();
     } else {
       await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/login'));

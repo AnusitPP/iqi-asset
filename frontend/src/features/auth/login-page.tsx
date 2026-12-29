@@ -140,13 +140,13 @@ export function LoginPage() {
             เข้าสู่ระบบด้วย Google
           </Button>
           <div className={styles.security}>
-            <ShieldCheck size={32} aria-hidden="true" />
+            <ShieldCheck size={30} aria-hidden="true" />
             <p>
               เข้าใช้งานอย่างปลอดภัย<small>สิทธิ์การใช้งานเป็นไปตามบัญชีที่ได้รับอนุญาต</small>
             </p>
           </div>
           <p className={styles.help}>
-            <CircleHelp size={18} aria-hidden="true" />
+            <CircleHelp size={16} aria-hidden="true" />
             หากไม่สามารถเข้าสู่ระบบได้ กรุณาติดต่อผู้ดูแลระบบ
           </p>
         </div>

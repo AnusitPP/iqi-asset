@@ -108,7 +108,10 @@ it('searches report entries and only moves the chosen row after confirmation', a
   show();
   await userEvent.click(screen.getByRole('button', { name: 'พรีวิวตารางรายงาน' }));
   await userEvent.click(await screen.findByRole('button', { name: 'จัดการรายการ' }));
-  await userEvent.type(screen.getByRole('textbox', { name: 'ค้นหารายการ' }), 'SN-2');
+  await userEvent.type(
+    within(screen.getByRole('dialog')).getByRole('textbox', { name: 'ค้นหารายการ' }),
+    'SN-2',
+  );
   expect(screen.queryByRole('button', { name: /ลบรายการ A-1/ })).toBeNull();
   await userEvent.click(screen.getByRole('button', { name: /ลบรายการ A-2/ }));
   expect(mocks.request).not.toHaveBeenCalledWith(
@@ -303,4 +306,53 @@ it('previews only populated columns, paginates real rows and filters without inv
   expect(mocks.capture.mock.calls[0]?.[0]).toContain('ASSET-13');
   expect(mocks.capture.mock.calls[0]?.[0]).toContain('รายงานทดสอบ');
   expect(mocks.capture.mock.calls[0]?.[0]).not.toContain('ราคาทุน');
+});
+
+it('searches the report preview and edits or trashes the original row directly', async () => {
+  mocks.admin = true;
+  const rows = [
+    ['เลขครุภัณฑ์', 'ชื่ออุปกรณ์', 'S/N'],
+    ['A-1', 'จอ', 'SN-1'],
+    [],
+    ['A-2', 'กล้อง', 'SN-2'],
+  ];
+  mocks.request.mockReset();
+  mocks.request.mockImplementation(async (path: string, _schema, options) => {
+    if (path.endsWith('/trash')) {
+      rows[3] = [];
+      return { ok: true };
+    }
+    if (path === '/api/sheets/asset-report') {
+      if (options?.method === 'PATCH') {
+        rows[3]![1] = options.body.changes['ชื่ออุปกรณ์'];
+        return { ok: true };
+      }
+      return { rows: structuredClone(rows) };
+    }
+    return { connected: true, sheets: [], csrf: 'test' };
+  });
+  const user = userEvent.setup();
+  show();
+  await user.click(screen.getByRole('button', { name: 'พรีวิวตารางรายงาน' }));
+  await user.type(await screen.findByRole('combobox', { name: 'ค้นหารายการ' }), 'SN-๒');
+  const table = screen.getByRole('table', { name: 'ตารางรายการครุภัณฑ์' });
+  expect(within(table).queryByText('A-1')).toBeNull();
+  await user.click(within(table).getByRole('button', { name: 'แก้ไขในรายงาน A-2' }));
+  const edit = within(screen.getByRole('dialog'));
+  const name = edit.getByRole('textbox', { name: 'ชื่ออุปกรณ์' });
+  await user.clear(name);
+  await user.type(name, 'กล้องใหม่');
+  await user.click(edit.getByRole('button', { name: 'ยืนยันบันทึก' }));
+  await within(table).findByText('กล้องใหม่');
+  expect(mocks.request).toHaveBeenCalledWith('/api/sheets/asset-report', expect.anything(), {
+    method: 'PATCH',
+    body: { row: 4, values: ['A-2', 'กล้อง', 'SN-2'], changes: { ชื่ออุปกรณ์: 'กล้องใหม่' } },
+  });
+  await user.click(within(table).getByRole('button', { name: 'ลบจากรายงาน A-2' }));
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'ย้ายไปถัง' }));
+  await within(table).findByText('ไม่มีรายการ');
+  expect(mocks.request).toHaveBeenCalledWith('/api/sheets/asset-report/trash', expect.anything(), {
+    method: 'POST',
+    body: { row: 4, values: ['A-2', 'กล้องใหม่', 'SN-2'] },
+  });
 });

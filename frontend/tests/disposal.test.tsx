@@ -43,7 +43,12 @@ vi.mock('../src/features/auth/auth-provider', () => ({
         options?: { body?: { entry?: Entry; photos?: string[] } },
       ) => {
         if (path.endsWith('/ocr-quota'))
-          return { quota: { used: scannedPhotoCounts.length === 3 ? 50 : scannedPhotoCounts.length, limit: 50 } };
+          return {
+            quota: {
+              used: scannedPhotoCounts.length === 3 ? 50 : scannedPhotoCounts.length,
+              limit: 50,
+            },
+          };
         if (path.endsWith('/read-label')) {
           scannedPhotoCounts.push(options?.body?.photos?.length ?? 0);
           if (waitForRead) await waitForRead;
@@ -111,6 +116,8 @@ it('saves manual disposal rows and exports through the shared A4 PDF', async () 
   await within(await screen.findByRole('table', { name: 'ตารางรายการครุภัณฑ์' })).findByText('002');
   expect(screen.getByRole('heading', { name: 'รายงานครุภัณฑ์ ปี 70' })).toBeTruthy();
   expect(screen.getByRole('columnheader', { name: 'ที่ตั้งปัจจุบัน' })).toBeTruthy();
+  expect(screen.queryByRole('columnheader', { name: 'ราคาทุน' })).toBeNull();
+  expect(screen.queryByLabelText('กรองตามราคาทุน')).toBeNull();
   const search = screen.getByLabelText('ค้นหารายการเสนอจำหน่าย', { selector: 'input' });
   await user.type(search, 'วงจร');
   await user.click(await screen.findByRole('option', { name: 'กล้องวงจรปิด' }));
@@ -144,7 +151,10 @@ it('saves manual disposal rows and exports through the shared A4 PDF', async () 
     screen.getByLabelText(/^ชื่อครุภัณฑ์/, { selector: 'input' }),
     'เครื่องพบนอกทะเบียน',
   );
-  expect(screen.getByRole('combobox', { name: /^สถานที่จัดเก็บ/ })).toHaveProperty('value', 'ห้องเก็บอุปกรณ์');
+  expect(screen.getByRole('combobox', { name: /^สถานที่จัดเก็บ/ })).toHaveProperty(
+    'value',
+    'ห้องเก็บอุปกรณ์',
+  );
   await user.click(screen.getByText('ยืนยันบันทึก'));
   await within(screen.getByRole('table', { name: 'ตารางรายการครุภัณฑ์' })).findByText('NEW-003');
   expect(rows.find((row) => row.number === 'NEW-003')?.location).toBe('ห้องเก็บอุปกรณ์');
