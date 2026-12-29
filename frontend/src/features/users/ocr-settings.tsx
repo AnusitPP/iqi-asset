@@ -8,7 +8,11 @@ import { getErrorMessage } from '@/lib/api-client';
 const path = '/api/admin/ocr';
 const queryKey = ['ocr-settings'];
 const modelSchema = z.object({ id: z.string(), name: z.string() });
-const settingsSchema = z.object({ model: modelSchema.nullable() });
+const settingsSchema = z.object({
+  model: modelSchema.nullable(),
+  provider: z.string().nullable(),
+  keySuffix: z.string().max(4).nullable(),
+});
 const providers = ['OpenRouter', 'Gemini', 'OpenAI'];
 const inspectionSchema = z.object({
   provider: z.enum(['OpenRouter', 'Gemini', 'OpenAI']).nullable(),
@@ -84,15 +88,28 @@ export function OcrSettings() {
     <Paper id="ocr-settings" withBorder radius="lg" p="lg">
       <Stack gap="sm">
         <Text fw={600}>โมเดล AI สำหรับอ่านรูปครุภัณฑ์</Text>
-        <Text size="sm">
-          {active.isPending
-            ? 'กำลังโหลดโมเดลหลัก…'
-            : active.isError
-              ? getErrorMessage(active.error)
-              : active.data?.model
-                ? `โมเดลหลัก: ${active.data.model.name}`
-                : 'ยังไม่ได้ตั้งค่าโมเดลหลัก'}
-        </Text>
+        <Paper withBorder p="sm" radius="md" component="section" aria-label="API ที่ใช้อยู่">
+          <Stack gap={4}>
+            <Text fw={600} size="sm">
+              API ที่ใช้อยู่
+            </Text>
+            {active.isPending ? (
+              <Text size="sm">กำลังโหลดโมเดลหลัก…</Text>
+            ) : active.isError ? (
+              <Text size="sm">{getErrorMessage(active.error)}</Text>
+            ) : active.data?.model ? (
+              <>
+                <Text size="sm">ผู้ให้บริการที่ใช้อยู่: {active.data.provider}</Text>
+                <Text size="sm">โมเดลหลัก: {active.data.model.name}</Text>
+                {active.data.keySuffix && (
+                  <Text size="sm">API key: ••••{active.data.keySuffix}</Text>
+                )}
+              </>
+            ) : (
+              <Text size="sm">ยังไม่ได้ตั้งค่าโมเดลหลัก</Text>
+            )}
+          </Stack>
+        </Paper>
         {active.data?.model && (
           <Button
             variant="light"

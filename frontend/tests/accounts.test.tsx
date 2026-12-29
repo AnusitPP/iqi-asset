@@ -14,8 +14,7 @@ import {
   defaultWorkspacePath,
   type AccountUser,
 } from '../src/types/account';
-import { AdminPermissionsPage } from '../src/features/users/admin-permissions-page';
-import { AccountViewPreview } from '../src/features/users/account-view-preview';
+import { AdminSettingsPage } from '../src/features/users/admin-settings-page';
 import { UsersPage } from '../src/features/users/users-page';
 import { AuditPage } from '../src/features/audit/audit-page';
 import { MyRequestsPage } from '../src/features/my-requests/my-requests-page';
@@ -81,6 +80,8 @@ beforeEach(() => {
   transport.mockImplementation(async (input, options) => {
     const path = String(input);
     const url = new URL(path, 'http://fixture.invalid');
+    if (url.pathname === '/api/admin/users/view-preview')
+      return Response.json({ records: [makeUser('staff')] });
     if (url.pathname === '/api/admin/ocr') {
       const first = { id: 'example/first:free', name: 'First' };
       const second = { id: 'example/second:free', name: 'Second' };
@@ -88,14 +89,24 @@ beforeEach(() => {
       const gemini = { id: 'models/gemini-3.1-flash-lite', name: 'Gemini 3.1 Flash Lite' };
       if (options?.method === 'POST' && body.key === 'AQ.test-key')
         return Response.json({
-          provider: 'Gemini', canActivate: false, models: [gemini],
+          provider: 'Gemini',
+          canActivate: false,
+          models: [gemini],
           confirmableModelId: gemini.id,
         });
       if (options?.method === 'PUT' && body.confirmGeminiFreeTier)
-        return Response.json({ model: gemini });
+        return Response.json({ model: gemini, provider: 'Gemini', keySuffix: '-key' });
       if (options?.method === 'POST')
-        return Response.json({ provider: 'OpenRouter', canActivate: true, models: [first, second] });
-      return Response.json({ model: options?.method === 'PUT' ? second : first });
+        return Response.json({
+          provider: 'OpenRouter',
+          canActivate: true,
+          models: [first, second],
+        });
+      return Response.json({
+        model: options?.method === 'PUT' ? second : first,
+        provider: 'OpenRouter',
+        keySuffix: '1234',
+      });
     }
     if (['/api/loan-pickup-times', '/api/return-times'].includes(url.pathname)) {
       const slots: Array<{ time: string; enabled: boolean }> =
@@ -578,7 +589,9 @@ it('does not restore revoked capabilities from stale or overbroad cached grants'
 
 it('lets only the Super Admin save page and action permissions for one admin', async () => {
   users.push(makeUser('admin', 'ADMIN'));
-  mount(<AdminPermissionsPage />);
+  mount(<AdminSettingsPage />);
+  expect(screen.queryByRole('button', { name: 'สิทธิ์ผู้ใช้งาน' })).toBeNull();
+  expect(screen.queryByRole('link', { name: 'จัดการสิทธิ์แอดมิน' })).toBeNull();
   const picker = await screen.findByRole('combobox', { name: 'แอดมิน' });
   await userEvent.click(picker);
   await userEvent.click(await screen.findByRole('option', { name: /admin@example/ }));
@@ -599,13 +612,15 @@ it('lets only the Super Admin save page and action permissions for one admin', a
   expect(users.find((user) => user.id === 'owner')?.permissions).toEqual(['*']);
 });
 
-it('adds and toggles pickup times on the admin permissions page', async () => {
-  mount(<AdminPermissionsPage />);
+it('adds and toggles pickup times in settings', async () => {
+  mount(<AdminSettingsPage />);
   const actor = userEvent.setup();
   const pickup = within(screen.getByRole('region', { name: 'ตั้งค่าเวลานัดรับ' }));
-  const returning = within(screen.getByRole('region', { name: 'ตั้งค่าเวลานัดคืน' }));
   await actor.click(await pickup.findByLabelText('เปิดเวลา 09:30 น.'));
+  await actor.click(screen.getByRole('tab', { name: 'คืน' }));
+  const returning = within(screen.getByRole('region', { name: 'ตั้งค่าเวลานัดคืน' }));
   expect(await returning.findByLabelText('เปิดเวลา 09:30 น.')).toHaveProperty('checked', true);
+  await actor.click(screen.getByRole('tab', { name: 'รับ (ยืม)' }));
   fireEvent.change(pickup.getByLabelText('เวลาใหม่'), { target: { value: '12:15' } });
   await actor.click(pickup.getByRole('button', { name: 'เพิ่มเวลา' }));
   expect(pickup.getByLabelText('เปิดเวลา 12:15 น.')).toHaveProperty('checked', true);
@@ -623,38 +638,44 @@ it('adds and toggles pickup times on the admin permissions page', async () => {
 });
 
 it('checks a staff path in preview without opening the real page', async () => {
-  transport.mockResolvedValueOnce(Response.json({ records: [makeUser('staff')] }));
   const actor = userEvent.setup();
-  mount(<AccountViewPreview />);
+  mount(<AdminSettingsPage />);
+  await actor.click(screen.getByRole('button', { name: 'จำลองมุมมองรายบัญชี' }));
   await actor.click(await screen.findByPlaceholderText('เลือกบัญชี'));
   await actor.click(await screen.findByRole('option', { name: /Staff Example/ }));
   await actor.type(screen.getByLabelText('ทดสอบเปิดหน้าจากลิงก์'), '/sheets');
   await actor.click(screen.getByRole('button', { name: 'ตรวจสิทธิ์' }));
   expect(screen.getByText(/บัญชีนี้ไม่มีสิทธิ์เปิดหน้า/)).toBeTruthy();
-  expect(transport).toHaveBeenCalledTimes(1);
+  expect(
+    transport.mock.calls.filter(([path]) => path === '/api/admin/users/view-preview'),
+  ).toHaveLength(1);
 });
-
 
 it('selects the primary OCR model from the saved key on the admin page', async () => {
   const user = userEvent.setup();
-  mount(<AdminPermissionsPage />);
+  mount(<AdminSettingsPage />);
+  await user.click(screen.getByRole('button', { name: 'การเชื่อมต่อ (API)' }));
   await user.click(await screen.findByRole('button', { name: 'เลือกโมเดลจากคีย์ที่บันทึกไว้' }));
   await user.click(await screen.findByRole('combobox', { name: 'โมเดลฟรีที่รองรับรูปภาพ' }));
   await user.click(await screen.findByRole('option', { name: 'Second' }));
   await user.click(screen.getByRole('button', { name: 'ยืนยันใช้เป็นโมเดลหลัก' }));
   await screen.findByText('โมเดลหลัก: Second');
-  expect(transport.mock.calls.filter(([url, options]) =>
-    String(url) === '/api/admin/ocr' && ['POST', 'PUT'].includes(options?.method ?? '')
-  ).map(([, options]) => JSON.parse(String(options?.body)))).toEqual([
-    { useSavedKey: true },
-    { useSavedKey: true, modelId: 'example/second:free' },
-  ]);
+  expect(screen.getByText('ผู้ให้บริการที่ใช้อยู่: OpenRouter')).toBeTruthy();
+  expect(screen.getByText('API key: ••••1234')).toBeTruthy();
+  expect(
+    transport.mock.calls
+      .filter(
+        ([url, options]) =>
+          String(url) === '/api/admin/ocr' && ['POST', 'PUT'].includes(options?.method ?? ''),
+      )
+      .map(([, options]) => JSON.parse(String(options?.body))),
+  ).toEqual([{ useSavedKey: true }, { useSavedKey: true, modelId: 'example/second:free' }]);
 });
-
 
 it('requires the Free Tier confirmation before saving Gemini as the OCR model', async () => {
   const user = userEvent.setup();
-  mount(<AdminPermissionsPage />);
+  mount(<AdminSettingsPage />);
+  await user.click(screen.getByRole('button', { name: 'การเชื่อมต่อ (API)' }));
   await user.type(await screen.findByLabelText('API key'), 'AQ.test-key');
   await user.click(screen.getByRole('button', { name: 'ตรวจสอบคีย์' }));
   const confirm = await screen.findByRole('button', { name: 'ยืนยันใช้เป็นโมเดลหลัก' });
@@ -663,4 +684,37 @@ it('requires the Free Tier confirmation before saving Gemini as the OCR model', 
   expect(confirm).toHaveProperty('disabled', false);
   await user.click(confirm);
   await screen.findByText('โมเดลหลัก: Gemini 3.1 Flash Lite');
+  expect(screen.getByText('ผู้ให้บริการที่ใช้อยู่: Gemini')).toBeTruthy();
+  expect(screen.getByText('API key: ••••-key')).toBeTruthy();
+});
+
+it('does not expose system settings to a regular admin', () => {
+  currentUser = makeUser('admin', 'ADMIN');
+  mount(<AdminSettingsPage />);
+  expect(screen.queryByRole('navigation', { name: 'หมวดการตั้งค่า' })).toBeNull();
+  expect(transport).not.toHaveBeenCalled();
+});
+
+it('loads users and audit only when opened in system information and puts mail under forms', async () => {
+  const actor = userEvent.setup();
+  mount(<AdminSettingsPage />);
+  await actor.click(screen.getByRole('button', { name: 'ข้อมูลระบบ' }));
+  expect(screen.queryByRole('heading', { name: 'ผู้ใช้งาน' })).toBeNull();
+  expect(screen.queryByText('บัญชีผู้ใช้งาน')).toBeNull();
+  expect(transport.mock.calls.some(([path]) => path === '/api/audit')).toBe(false);
+
+  await actor.click(screen.getByRole('button', { name: 'ผู้ใช้งาน' }));
+  await screen.findByText('บัญชีผู้ใช้งาน');
+  expect(transport.mock.calls.some(([path]) => path === '/api/audit')).toBe(false);
+
+  await actor.click(screen.getByRole('button', { name: 'Audit Log' }));
+  await waitFor(() =>
+    expect(transport.mock.calls.some(([path]) => path === '/api/audit')).toBe(true),
+  );
+  expect(screen.queryByText('บัญชีผู้ใช้งาน')).toBeNull();
+
+  await actor.click(screen.getByRole('button', { name: 'ฟอร์ม/คำขอ' }));
+  expect(screen.getByRole('heading', { name: 'ส่งอีเมล' })).toBeTruthy();
+  expect(screen.getByRole('textbox', { name: 'อีเมลผู้รับ' })).toBeTruthy();
+  expect(transport.mock.calls.some(([path]) => path === '/api/mail/send')).toBe(false);
 });

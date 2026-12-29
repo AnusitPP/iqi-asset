@@ -89,6 +89,16 @@ async function inspect(key, selectedProvider, canConfirmGemini = false) {
   }
 }
 
+export function describeOcrSettings(active) {
+  return active
+    ? {
+        model: active.model,
+        provider: active.provider ?? 'OpenRouter',
+        keySuffix: active.key.slice(-4),
+      }
+    : { model: null, provider: null, keySuffix: null };
+}
+
 export function createOcrSettings(adapter, appSecret) {
   const defaultKey = process.env.OPENROUTER_API_KEY?.trim();
   const encryptionKey =
@@ -143,7 +153,7 @@ export function createOcrSettings(adapter, appSecret) {
         setting,
         [iv, cipher.getAuthTag(), ciphertext].map((part) => part.toString('base64url')).join('.'),
       );
-      return model;
+      return describeOcrSettings({ key, model, provider: inspection.provider });
     },
   };
 }

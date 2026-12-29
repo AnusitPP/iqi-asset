@@ -1,5 +1,13 @@
-import { AdminPermissionsPage } from '@/features/users/admin-permissions-page';
+'use client';
+
+import { useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 
 export default function Page() {
-  return <AdminPermissionsPage />;
+  const router = useRouter();
+  useEffect(() => {
+    const section = window.location.hash === '#ocr-settings' ? 'ocr-settings' : 'admin-permissions';
+    router.replace(`/settings#${section}`);
+  }, [router]);
+  return null;
 }

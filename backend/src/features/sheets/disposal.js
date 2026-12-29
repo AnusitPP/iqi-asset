@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { createOcrSettings, geminiModelId } from './ocr-settings.js';
+import { createOcrSettings, describeOcrSettings, geminiModelId } from './ocr-settings.js';
 import { geminiQuota, reserveGeminiRequest } from './gemini-quota.js';
 import sharp from 'sharp';
 import { requirePermission } from '../auth/middleware/require-permission.js';
@@ -258,7 +258,7 @@ export function registerDisposalRoutes(app, adapter, photoStore, appSecret) {
   };
   app.get('/api/admin/ocr', requirePermission('USER_MANAGE'), route(async (_req, res) => {
     const active = await ocr.read();
-    res.json({ model: active?.model ?? null });
+    res.json(describeOcrSettings(active));
   }));
   const adminOcrCredentials = async (body) => {
     if (body?.useSavedKey !== true) return [body?.key, body?.provider];
@@ -275,7 +275,7 @@ export function registerDisposalRoutes(app, adapter, photoStore, appSecret) {
     if (req.body?.confirmGeminiFreeTier === true && req.user.role !== 'SUPER_ADMIN')
       fail(403, 'เฉพาะ Super Admin เท่านั้นที่ยืนยัน Free Tier ของ Gemini ได้');
     const confirmedBy = req.body?.confirmGeminiFreeTier === true ? req.user.id : undefined;
-    res.json({ model: await ocr.save(key, req.body?.modelId, provider, confirmedBy) });
+    res.json(await ocr.save(key, req.body?.modelId, provider, confirmedBy));
   }));
   app.get(
     path,

@@ -1,10 +1,5 @@
-import { Suspense } from 'react';
-import { AccountViewPreview } from '@/features/users/account-view-preview';
+import { redirect } from 'next/navigation';
 
 export default function Page() {
-  return (
-    <Suspense>
-      <AccountViewPreview />
-    </Suspense>
-  );
+  redirect('/settings#account-view-preview');
 }

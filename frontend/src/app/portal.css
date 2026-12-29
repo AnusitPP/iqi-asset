@@ -257,6 +257,13 @@ body {
   margin: 8px 6px;
   background: var(--portal-border);
 }
+.portal-sidebar-settings {
+  flex: 0 0 auto;
+  padding: 0 12px 12px;
+}
+.portal-sidebar-inner.is-collapsed .portal-sidebar-settings {
+  padding-inline: 10px;
+}
 .portal-sidebar-bottom {
   flex: 0 0 auto;
   border-top: 1px solid #eef0ee;

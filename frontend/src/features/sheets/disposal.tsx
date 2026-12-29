@@ -646,7 +646,7 @@ export function Disposal() {
                       {can('USER_MANAGE') && (
                         <Button
                           component="a"
-                          href="/admin-permissions#ocr-settings"
+                          href="/settings#ocr-settings"
                           target="_blank"
                           rel="noopener noreferrer"
                           size="xs"
