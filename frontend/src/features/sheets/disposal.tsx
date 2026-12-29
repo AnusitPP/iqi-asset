@@ -89,10 +89,9 @@ export function Disposal() {
   const [headers = [], ...rows] = registry.data?.rows ?? [];
   const items = list.data?.entries ?? [];
   const locationPreference = `disposal:last-location:${user?.id ?? ''}`;
-  const knownLocations = [...new Set([
-    defaultLocation,
-    ...items.map((item) => item.location.trim()).filter(Boolean),
-  ])];
+  const knownLocations = [
+    ...new Set([defaultLocation, ...items.map((item) => item.location.trim()).filter(Boolean)]),
+  ];
   const knownNames = [...new Set(items.map((item) => item.name.trim()).filter(Boolean))].sort(
     (a, b) => a.localeCompare(b, 'th'),
   );
@@ -118,7 +117,8 @@ export function Disposal() {
   const dailyQuota = quota.data?.quota;
   const remainingQuota = dailyQuota ? Math.max(0, dailyQuota.limit - dailyQuota.used) : null;
   const [exhaustedModel, setExhaustedModel] = useState<string>();
-  const quotaExhausted = remainingQuota === 0 ||
+  const quotaExhausted =
+    remainingQuota === 0 ||
     (Boolean(exhaustedModel) && exhaustedModel === list.data?.labelModelName);
   const [original, setOriginal] = useState<Entry>();
   const [query, setQuery] = useState('');
@@ -239,16 +239,7 @@ export function Disposal() {
       setBusy(false);
     }
   }
-  const costs = new Map(
-    rows.map((row) => [
-      assetKey(row[headers.indexOf('เลขครุภัณฑ์')] ?? ''),
-      row[headers.indexOf('ราคาทุน')] ?? '',
-    ]),
-  );
-  const reportRows = [
-    reportHeaders,
-    ...visible.map((item) => reportRow(item, costs.get(assetKey(item.number)))),
-  ];
+  const reportRows = [reportHeaders, ...visible.map(reportRow)];
   async function addPhotos(files: File[]) {
     if (!draft || !files.length || busy) return;
     setBusy(true);
@@ -642,7 +633,9 @@ export function Disposal() {
                   <Alert
                     color="orange"
                     role="alert"
-                    title={quotaExhausted ? 'โควต้าอ่านรูปวันนี้หมดแล้ว' : 'AI อ่านรูปไม่ได้ชั่วคราว'}
+                    title={
+                      quotaExhausted ? 'โควต้าอ่านรูปวันนี้หมดแล้ว' : 'AI อ่านรูปไม่ได้ชั่วคราว'
+                    }
                   >
                     <Stack gap="xs" align="flex-start">
                       <Text size="sm">
@@ -762,44 +755,46 @@ export function Disposal() {
                   </Alert>
                 )}
                 <SimpleGrid cols={{ base: 1, sm: 2 }}>
-                  {fields
-                    .slice(1)
-                    .map((field) =>
-                      field === 'name' || field === 'location' ? (
-                        <Autocomplete
-                          key={field}
-                          label={labels[field]}
-                          required
-                          value={draft[field]}
-                          maxLength={150}
-                          onChange={(value) => setDraft({ ...draft, [field]: value })}
-                          comboboxProps={{ withinPortal: false }}
-                          data={field === 'location' ? knownLocations : knownNames}
-                          filter={
-                            field === 'location'
-                              ? ({ options, search, limit }) => {
-                                  if (knownLocations.includes(search)) return options.slice(0, limit);
-                                  const query = search.trim().toLocaleLowerCase('th');
-                                  return options.filter((option) =>
-                                    'label' in option && option.label.toLocaleLowerCase('th').includes(query),
-                                  ).slice(0, limit);
-                                }
-                              : undefined
-                          }
-                          limit={8}
-                        />
-                      ) : (
-                        <TextInput
-                          key={field}
-                          label={labels[field]}
-                          required={!optional.includes(field)}
-                          value={draft[field]}
-                          maxLength={150}
-                          type={field === 'date' ? 'date' : 'text'}
-                          onChange={(e) => setDraft({ ...draft, [field]: e.currentTarget.value })}
-                        />
-                      ),
-                    )}
+                  {fields.slice(1).map((field) =>
+                    field === 'name' || field === 'location' ? (
+                      <Autocomplete
+                        key={field}
+                        label={labels[field]}
+                        required
+                        value={draft[field]}
+                        maxLength={150}
+                        onChange={(value) => setDraft({ ...draft, [field]: value })}
+                        comboboxProps={{ withinPortal: false }}
+                        data={field === 'location' ? knownLocations : knownNames}
+                        filter={
+                          field === 'location'
+                            ? ({ options, search, limit }) => {
+                                if (knownLocations.includes(search)) return options.slice(0, limit);
+                                const query = search.trim().toLocaleLowerCase('th');
+                                return options
+                                  .filter(
+                                    (option) =>
+                                      'label' in option &&
+                                      option.label.toLocaleLowerCase('th').includes(query),
+                                  )
+                                  .slice(0, limit);
+                              }
+                            : undefined
+                        }
+                        limit={8}
+                      />
+                    ) : (
+                      <TextInput
+                        key={field}
+                        label={labels[field]}
+                        required={!optional.includes(field)}
+                        value={draft[field]}
+                        maxLength={150}
+                        type={field === 'date' ? 'date' : 'text'}
+                        onChange={(e) => setDraft({ ...draft, [field]: e.currentTarget.value })}
+                      />
+                    ),
+                  )}
                 </SimpleGrid>
                 {warning}
                 <Text size="sm">กรอกช่องที่มี * ให้ครบก่อนยืนยัน</Text>

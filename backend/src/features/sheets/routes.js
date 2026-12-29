@@ -13,6 +13,28 @@ const reportFields = {
   holder: 'ชื่อผู้ถือครอง',
 };
 
+const editableReportColumns = ['เลขครุภัณฑ์', 'ชื่ออุปกรณ์', 'S/N', 'ราคาทุน', 'สภาพ', 'ที่ตั้ง'];
+
+function reportChanges(changes) {
+  if (!changes || typeof changes !== 'object' || Array.isArray(changes)) return null;
+  const entries = Object.entries(changes);
+  if (!entries.length) return null;
+  const values = {};
+  for (const [column, value] of entries) {
+    if (!editableReportColumns.includes(column) || typeof value !== 'string' || value.length > 300)
+      return null;
+    const text = value.trim();
+    if (!text && ['เลขครุภัณฑ์', 'ชื่ออุปกรณ์'].includes(column)) return null;
+    if (column === 'ราคาทุน' && text) {
+      const cost = text.replaceAll(',', '');
+      if (!/^\d+(\.\d{1,2})?$/.test(cost) || Number(cost) > Number.MAX_SAFE_INTEGER / 100)
+        return null;
+      values[column] = Number(cost);
+    } else values[column] = text;
+  }
+  return values;
+}
+
 function reportEntry(body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
   const values = {};
@@ -68,6 +90,29 @@ export function csvExport(rows) {
 }
 
 export function registerSheetsRoutes(app, { adapter, catalogEditor }) {
+  app.patch(
+    '/api/sheets/asset-report',
+    requirePermission('SHEETS_VIEW', 'ASSET_EDIT'),
+    async (req, res, next) => {
+      const { row, values: expected, changes } = req.body ?? {};
+      const values = reportChanges(changes);
+      if (
+        !Number.isSafeInteger(row) ||
+        row < 2 ||
+        !Array.isArray(expected) ||
+        expected.some((value) => typeof value !== 'string') ||
+        !expected.some((value) => value.trim()) ||
+        !values
+      )
+        return res.status(400).json({ error: 'กรุณาตรวจข้อมูลที่แก้ไขและราคาทุน' });
+      try {
+        await adapter.editAssetReportEntry(row, expected, values);
+        res.json({ ok: true });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
   app.post(
     '/api/sheets/asset-report/trash',
     requirePermission('SHEETS_VIEW', 'SHEETS_TRASH'),

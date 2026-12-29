@@ -25,7 +25,6 @@ export function assetKey(value: string) {
 export const reportHeaders = [
   'เลขครุภัณฑ์',
   'ชื่ออุปกรณ์',
-  'ราคาทุน',
   'สภาพ',
   'ที่ตั้ง',
   'S/N',
@@ -33,11 +32,10 @@ export const reportHeaders = [
   'รูป (ลิงก์)',
   'ชื่อผู้ถือครอง',
 ];
-export function reportRow(item: Entry, cost = '') {
+export function reportRow(item: Entry) {
   return [
     item.number || 'ไม่ระบุเลขครุภัณฑ์',
     item.name,
-    cost,
     item.condition,
     item.location,
     item.serial,

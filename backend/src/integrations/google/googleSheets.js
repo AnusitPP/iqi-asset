@@ -189,6 +189,28 @@ export class GoogleSheets {
       },
     });
   }
+  async editAssetReportEntry(row, expected, values) {
+    const spreadsheetId = this.config.spreadsheetId;
+    assertReportWriteAllowed(spreadsheetId);
+    const range = quote(reportTitle);
+    const { data } = await this.api.spreadsheets.values.batchGet({
+      spreadsheetId,
+      ranges: [`${range}!1:1`, `${range}!${row}:${row}`],
+      valueRenderOption: 'FORMATTED_VALUE',
+    });
+    const [headers = [], record = []] = (data.valueRanges ?? []).map(({ values }) => values?.[0]);
+    if (record.length !== expected.length || record.some((cell, index) => cell !== expected[index]))
+      throw Object.assign(new Error('รายการเปลี่ยนแล้ว กรุณาโหลดข้อมูลล่าสุดก่อนแก้ไข'), { status: 409 });
+    const updates = Object.entries(values).map(([header, value]) => {
+      if (headers.filter((column) => column === header).length !== 1)
+        throw Object.assign(new Error('หัวคอลัมน์รายงานไม่ตรงกับแบบฟอร์ม'), { status: 422 });
+      return { range: `${range}!${columnName(headers.indexOf(header))}${row}`, values: [[value]] };
+    });
+    await this.api.spreadsheets.values.batchUpdate({
+      spreadsheetId,
+      requestBody: { valueInputOption: 'RAW', data: updates },
+    });
+  }
   async trashAssetReportEntry(row, expected) {
     const spreadsheetId = this.config.spreadsheetId;
     assertReportWriteAllowed(spreadsheetId);
